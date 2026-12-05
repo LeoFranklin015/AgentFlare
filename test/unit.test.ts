@@ -29,9 +29,8 @@ describe("name mapping", () => {
 
 describe("ens helpers", () => {
   it("dns-encodes names", () => expect(dnsEncode("ab.eth")).toBe("0x0261620365746800"));
-  it("text resource = keccak(namehash, keccak(key))", () => {
-    const want = BigInt(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "bytes32" }], [namehash("research.agentflare.eth"), keccak256(stringToBytes("agent-status"))])));
-    expect(textResource("research.agentflare.eth", "agent-status")).toBe(want);
+  it("text resource = keccak(key), resolver-wide", () => {
+    expect(textResource("agent-status")).toBe(BigInt(keccak256(stringToBytes("agent-status"))));
   });
 });
 

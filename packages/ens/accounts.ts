@@ -1,6 +1,6 @@
 // ENSIP-28 (Draft): owned accounts listed as ENSIP-24 data records, each with an EIP-712 consent proof.
 import { type Address, type Hex, type PublicClient, decodeAbiParameters, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, getAddress, namehash, recoverTypedDataAddress } from "viem";
-import { dnsEncode, resolverAbi, universalResolver } from "./index";
+import { dnsEncode, profileAbi, resolverAbi, universalResolver } from "./index";
 
 export const CONSENT_TYPES = { Consent: [{ name: "node", type: "bytes32" }, { name: "accountChainId", type: "uint256" }, { name: "account", type: "address" }, { name: "expiresAt", type: "uint256" }] } as const;
 export const consentDomain = (recordsChainId: number) => ({ name: "ENS Name Owned Accounts", version: "1", chainId: recordsChainId }) as const;
@@ -12,7 +12,7 @@ export const proofKey = (chainId: number, account: Address) => `accounts[${chain
 
 /** setData calls listing one account on one chain with its proof (for initialize setters or a multicall). */
 export function accountSetters(name: string, chainId: number, account: Address, expiresAt: bigint, signature: Hex): Hex[] {
-  const node = namehash(name), set = (k: string, v: Hex) => encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [node, k, v] });
+  const dns = dnsEncode(name), set = (k: string, v: Hex) => encodeFunctionData({ abi: resolverAbi, functionName: "setData", args: [dns, k, v] });
   return [
     set("accounts-chains", encodeAbiParameters([{ type: "uint256" }], [BigInt(chainId)])),
     set(`accounts[${chainId}]`, encodeAbiParameters([{ type: "address" }], [account])),
@@ -22,8 +22,8 @@ export function accountSetters(name: string, chainId: number, account: Address, 
 
 async function readData(pc: PublicClient, name: string, keys: string[], urOverride?: string): Promise<(Hex | null)[]> {
   const ur = universalResolver(urOverride);
-  const r = await pc.multicall({ allowFailure: true, contracts: keys.map((k) => ({ ...ur, functionName: "resolve", args: [dnsEncode(name), encodeFunctionData({ abi: resolverAbi, functionName: "data", args: [namehash(name), k] })] })) as any[] });
-  return r.map((x) => { if (x.status !== "success") return null; const v = decodeFunctionResult({ abi: resolverAbi, functionName: "data", data: (x.result as any)[0] }) as Hex; return v && v !== "0x" ? v : null; });
+  const r = await pc.multicall({ allowFailure: true, contracts: keys.map((k) => ({ ...ur, functionName: "resolve", args: [dnsEncode(name), encodeFunctionData({ abi: profileAbi, functionName: "data", args: [namehash(name), k] })] })) as any[] });
+  return r.map((x) => { if (x.status !== "success") return null; const v = decodeFunctionResult({ abi: profileAbi, functionName: "data", data: (x.result as any)[0] }) as Hex; return v && v !== "0x" ? v : null; });
 }
 const words = (v: Hex) => Array.from({ length: (v.length - 2) / 64 }, (_, i) => `0x${v.slice(2 + i * 64, 2 + (i + 1) * 64)}` as Hex);
 

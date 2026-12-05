@@ -8,8 +8,8 @@ Agentflare sits in front of an AI agent the way Cloudflare sits in front of a do
 - Agent MCP endpoint: `https://<label>--<parent>.leofranklin.me/mcp` (e.g. `https://research--agentflare.leofranklin.me/mcp`)
 - Agent inbox: `<label>.<parent>@agents.leofranklin.me`
 - Demo shop: https://shop.leofranklin.me (MCP at `/mcp`, ENS name `hoodiehut.eth`)
-- Network: Sepolia, ENSv2 contracts from `ensdomains/contracts-v2`
-- Registrar: `AgentflareRegistrar` at [`0xf237302A4bF26b338877805dF523B60fA180BE15`](https://sepolia.etherscan.io/address/0xf237302A4bF26b338877805dF523B60fA180BE15)
+- Network: Sepolia, the ENSv2 deployment the ENS app and [explorer](https://sepolia.explorer.ens.domains/agentflare.eth) use (`ensdomains/contracts-v2` branch `post-audit-2`, `contracts/deployments/sepolia`)
+- Registrar: `AgentflareRegistrar` at [`0x73fA32C697617C665D04C04e23236E8fD897736C`](https://sepolia.etherscan.io/address/0x73fA32C697617C665D04C04e23236E8fD897736C)
 
 ## What it does
 
@@ -108,7 +108,8 @@ Requirements: Node 22, Foundry, a Cloudflare account (Free works), a Resend key 
 ```sh
 npm install
 npx vitest run                                   # unit tests
-npx tsx scripts/gen-deployments.ts               # ENSv2 Sepolia ABIs/addresses
+ENSV2_DEPLOYMENTS=<contracts-v2>/contracts/deployments/sepolia npx tsx scripts/gen-deployments.ts   # ENSv2 Sepolia ABIs/addresses
+PARENT=agentflare.eth npx tsx scripts/parent-registry.ts  # parent's UserRegistry (setParent + setSubregistry)
 SEPOLIA_TEST_PRIVATE_KEY=... npx tsx scripts/step0.ts            # register a parent, prove revoke
 SEPOLIA_TEST_PRIVATE_KEY=... npx tsx scripts/deploy-registrar.ts # deploy + grant registrar roles
 cd apps/edge && npx wrangler deploy              # edge (secrets via `wrangler secret put`)
@@ -129,7 +130,6 @@ Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, 
 | Signed outbound headers, shop signature check | Next step |
 | R2 raw MIME storage | Parsed text is stored in D1 only |
 
-The canonical Sepolia Universal Resolver proxy pointed at an older deployment at build time, so Agentflare uses `UniversalResolverV2` from the ENSv2 deployment file (overridable by config).
 
 ## Next steps
 

@@ -6,6 +6,12 @@ interface IVerifiableFactory {
     function deployProxy(address implementation, uint256 salt, bytes calldata data) external returns (address);
 }
 
+/// @notice Root-resource role grant used by ENSv2 initializers.
+struct Grant {
+    address account;
+    uint256 roleBitmap;
+}
+
 interface IPermissionedRegistry {
     function register(string calldata label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expiry) external returns (uint256);
     function renew(uint256 anyId, uint64 newExpiry) external;
@@ -16,14 +22,13 @@ interface IPermissionedRegistry {
 }
 
 interface IPermissionedResolver {
-    function initialize(address admin, uint256 roleBitmap, bytes[] calldata setters) external;
-    function authorizeTextRoles(bytes calldata toName, string calldata key, address account, bool grant) external returns (bool);
-    function authorizeNameRoles(bytes calldata toName, uint256 roleBitmap, address account, bool grant) external returns (bool);
+    function initialize(Grant[] calldata grants, bytes[] calldata calls) external;
+    function grantSetterRoles(bytes calldata setter, address account) external returns (bool);
     function grantRootRoles(uint256 roleBitmap, address account) external returns (bool);
+    function revokeRoles(uint256 resource, uint256 roleBitmap, address account) external returns (bool);
     function revokeRootRoles(uint256 roleBitmap, address account) external returns (bool);
     function hasRoles(uint256 resource, uint256 roleBitmap, address account) external view returns (bool);
-    function setText(bytes32 node, string calldata key, string calldata value) external;
-    function setData(bytes32 node, string calldata key, bytes calldata value) external;
-    function setAddr(bytes32 node, address addr) external;
-    function text(bytes32 node, string calldata key) external view returns (string memory);
+    function setText(bytes calldata name, string calldata key, string calldata value) external;
+    function setData(bytes calldata name, string calldata key, bytes calldata value) external;
+    function setAddress(bytes calldata name, uint256 coinType, bytes calldata addressBytes) external;
 }

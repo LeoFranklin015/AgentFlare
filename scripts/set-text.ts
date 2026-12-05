@@ -1,10 +1,10 @@
-import { createWalletClient, http, namehash, type Hex } from "viem";
+import { createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { makeClient, resolveTexts, resolverAbi } from "../packages/ens/index";
+import { dnsEncode, makeClient, resolveTexts, resolverAbi } from "../packages/ens/index";
 const RPC = "https://ethereum-sepolia-rpc.publicnode.com", [name, key, value, resolver] = process.argv.slice(2) as [string, string, string, Hex];
 const raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim(), acct = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
 const pc = makeClient(RPC), wc = createWalletClient({ account: acct, chain: sepolia, transport: http(RPC) });
-const hash = await wc.writeContract({ address: resolver, abi: resolverAbi, functionName: "setText", args: [namehash(name), key, value] });
+const hash = await wc.writeContract({ address: resolver, abi: resolverAbi, functionName: "setText", args: [dnsEncode(name), key, value] });
 await pc.waitForTransactionReceipt({ hash });
 console.log("tx", hash, JSON.stringify(await resolveTexts(pc, name, [key], "")));

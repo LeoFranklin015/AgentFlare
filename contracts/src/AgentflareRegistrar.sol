@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory} from "./IENSv2.sol";
+import {Grant, IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory} from "./IENSv2.sol";
 
 /// @title AgentflareRegistrar
 /// @notice Registration policy for AI agents under one ENSv2 name, written as code.
@@ -15,17 +15,18 @@ import {IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory} from "
 ///      - The lease is the name's ENSv2 expiry. An expired name stops resolving, so the agent goes dark with no
 ///        off-chain action (a dead-man's switch). Only the owner renews, never beyond `maxLease` from now.
 ///      - Guardians appointed by the owner can only pull the brake (revoke the liveness role). Only the owner
-///        can switch an agent back on. The registrar keeps only ROLE_SET_TEXT_ADMIN on the agent's own node.
+///        can switch an agent back on. The registrar keeps only ROLE_SET_TEXT_ADMIN on the agent's resolver.
 contract AgentflareRegistrar {
     /// @dev Role bits from contracts-v2 RegistryRolesLib / PermissionedResolverLib.
     uint256 internal constant REG_ROLE_REGISTRAR = 1 << 0;
     uint256 internal constant REG_ROLE_RENEW = 1 << 16;
     uint256 internal constant RES_ROLE_SET_TEXT = 1 << 4;
     uint256 internal constant RES_ROLE_SET_TEXT_ADMIN = RES_ROLE_SET_TEXT << 128;
-    /// @dev Every resolver role (addr, text, contenthash, pubkey, abi, interface, name, alias, clear, data, upgrade)
-    ///      with its admin counterpart; handed to the agent owner.
+    /// @dev Every resolver role (address, text, contenthash, abi, interface, name, data, link, upgrade) with its
+    ///      admin counterpart; handed to the agent owner.
     uint256 internal constant RES_OWNER_ROLES = ((1 << 0) | (1 << 4) | (1 << 8) | (1 << 12) | (1 << 16) | (1 << 20)
-        | (1 << 24) | (1 << 28) | (1 << 32) | (1 << 36) | (1 << 124)) * ((1 << 128) + 1);
+        | (1 << 24) | (1 << 28) | (1 << 124)) * ((1 << 128) + 1);
+    uint256 internal constant COIN_TYPE_ETH = 60;
 
     string internal constant STATUS_KEY = "agent-status";
     bytes32 internal constant CONSENT_TYPEHASH =
@@ -121,16 +122,17 @@ contract AgentflareRegistrar {
     }
 
     function _deployResolver(bytes32 node, bytes memory dns, CreateParams calldata p) private returns (address resolver) {
+        Grant[] memory grants = new Grant[](1);
+        grants[0] = Grant(address(this), RES_OWNER_ROLES);
         resolver = FACTORY.deployProxy(
             RESOLVER_IMPL,
             uint256(keccak256(abi.encode(p.label, msg.sender, block.number))),
-            abi.encodeCall(IPermissionedResolver.initialize, (address(this), RES_OWNER_ROLES, _setters(node, p)))
+            abi.encodeCall(IPermissionedResolver.initialize, (grants, _setters(node, dns, p)))
         );
         IPermissionedResolver r = IPermissionedResolver(resolver);
-        r.authorizeTextRoles(dns, STATUS_KEY, p.agentKey, true);
+        r.grantSetterRoles(_statusSetter(dns), p.agentKey);
         r.grantRootRoles(RES_OWNER_ROLES, msg.sender);
-        r.authorizeNameRoles(dns, RES_ROLE_SET_TEXT_ADMIN, address(this), true);
-        r.revokeRootRoles(RES_OWNER_ROLES, address(this));
+        r.revokeRootRoles(RES_OWNER_ROLES & ~RES_ROLE_SET_TEXT_ADMIN, address(this));
     }
 
     /// @notice Extends the lease; only the agent owner, never past `MAX_LEASE` from now.
@@ -155,14 +157,14 @@ contract AgentflareRegistrar {
         uint256 id = uint256(keccak256(bytes(label)));
         Agent storage a = agents[id];
         if (msg.sender != a.owner && !isGuardian[id][msg.sender]) revert NotGuardian();
-        IPermissionedResolver(a.resolver).authorizeTextRoles(dnsName(label), STATUS_KEY, a.agentKey, false);
+        IPermissionedResolver(a.resolver).revokeRoles(STATUS_RESOURCE(), RES_ROLE_SET_TEXT, a.agentKey);
         emit AgentSwitched(label, false, msg.sender);
     }
 
     /// @notice Re-grants the liveness role; owner only.
     function switchOn(string calldata label) external {
         Agent storage a = agents[_owned(label)];
-        IPermissionedResolver(a.resolver).authorizeTextRoles(dnsName(label), STATUS_KEY, a.agentKey, true);
+        IPermissionedResolver(a.resolver).grantSetterRoles(_statusSetter(dnsName(label)), a.agentKey);
         emit AgentSwitched(label, true, msg.sender);
     }
 
@@ -171,10 +173,19 @@ contract AgentflareRegistrar {
         uint256 id = uint256(keccak256(bytes(label)));
         Agent storage a = agents[id];
         expiry = REGISTRY.getExpiry(id);
-        bytes32 node = namehash(dnsName(label));
         live = a.resolver != address(0) && expiry > block.timestamp
-            && IPermissionedResolver(a.resolver).hasRoles(uint256(keccak256(abi.encode(node, keccak256(bytes(STATUS_KEY))))), RES_ROLE_SET_TEXT, a.agentKey);
+            && IPermissionedResolver(a.resolver).hasRoles(STATUS_RESOURCE(), RES_ROLE_SET_TEXT, a.agentKey);
         return (a.owner, a.resolver, a.agentKey, expiry, live);
+    }
+
+    /// @notice Resolver resource guarding the `agent-status` text record (PermissionedResolverLib.resource(key)).
+    function STATUS_RESOURCE() public pure returns (uint256) {
+        return uint256(keccak256(bytes(STATUS_KEY)));
+    }
+
+    /// @dev Encoded `setText(name, agent-status, "")`, the setter form `grantSetterRoles` scopes a grant with.
+    function _statusSetter(bytes memory dns) private pure returns (bytes memory) {
+        return abi.encodeCall(IPermissionedResolver.setText, (dns, STATUS_KEY, ""));
     }
 
     /// @notice ENSIP-28 EIP-712 digest for an account listed on this chain.
@@ -208,19 +219,21 @@ contract AgentflareRegistrar {
         if (agents[id].owner != msg.sender || REGISTRY.findOwner(label) != msg.sender) revert NotOwner();
     }
 
-    function _setters(bytes32 node, CreateParams calldata p) private view returns (bytes[] memory s) {
+    function _setters(bytes32 node, bytes memory dns, CreateParams calldata p) private view returns (bytes[] memory s) {
         (address agentKey, string[] calldata keys, string[] calldata values) = (p.agentKey, p.keys, p.values);
         require(keys.length == values.length);
+        string memory chain = _u(block.chainid);
         s = new bytes[](keys.length + 5);
-        s[0] = abi.encodeCall(IPermissionedResolver.setText, (node, STATUS_KEY, "active"));
-        s[1] = abi.encodeCall(IPermissionedResolver.setAddr, (node, agentKey));
-        s[2] = abi.encodeCall(IPermissionedResolver.setData, (node, "accounts-chains", abi.encode(block.chainid)));
-        s[3] = abi.encodeCall(IPermissionedResolver.setData, (node, string.concat("accounts[", _u(block.chainid), "]"), abi.encode(agentKey)));
-        s[4] = abi.encodeCall(IPermissionedResolver.setData, (node, string.concat("accounts[", _u(block.chainid), "][", _hex(agentKey), "]"), abi.encode(p.consentExpiresAt, p.consentSig)));
+        s[0] = abi.encodeCall(IPermissionedResolver.setText, (dns, STATUS_KEY, "active"));
+        s[1] = abi.encodeCall(IPermissionedResolver.setAddress, (dns, COIN_TYPE_ETH, abi.encodePacked(agentKey)));
+        s[2] = abi.encodeCall(IPermissionedResolver.setData, (dns, "accounts-chains", abi.encode(block.chainid)));
+        s[3] = abi.encodeCall(IPermissionedResolver.setData, (dns, string.concat("accounts[", chain, "]"), abi.encode(agentKey)));
+        s[4] = abi.encodeCall(IPermissionedResolver.setData, (dns, string.concat("accounts[", chain, "][", _hex(agentKey), "]"), abi.encode(p.consentExpiresAt, p.consentSig)));
         for (uint256 i; i < keys.length; i++) {
             require(keccak256(bytes(keys[i])) != keccak256(bytes(STATUS_KEY)));
-            s[i + 5] = abi.encodeCall(IPermissionedResolver.setText, (node, keys[i], values[i]));
+            s[i + 5] = abi.encodeCall(IPermissionedResolver.setText, (dns, keys[i], values[i]));
         }
+        node;
     }
 
     function recover(bytes32 digest, bytes calldata sig) public pure returns (address) {

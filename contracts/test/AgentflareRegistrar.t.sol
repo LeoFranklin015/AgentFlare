@@ -5,6 +5,9 @@ import {Test} from "forge-std/Test.sol";
 import {AgentflareRegistrar} from "../src/AgentflareRegistrar.sol";
 import {IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory} from "../src/IENSv2.sol";
 
+interface IExtendedResolver { function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory); }
+interface ITextResolver { function text(bytes32 node, string calldata key) external view returns (string memory); }
+
 interface IEAC { function grantRootRoles(uint256 roleBitmap, address account) external returns (bool); function hasRootRoles(uint256, address) external view returns (bool); }
 
 /// @dev Runs on a Sepolia fork against the live ENSv2 deployment and the real agentflare.eth UserRegistry.
@@ -48,11 +51,16 @@ contract AgentflareRegistrarTest is Test {
         (,,, uint64 expiry, bool live) = reg.status(label);
         assertTrue(live);
         assertEq(expiry, block.timestamp + 7 days);
-        bytes32 node = reg.namehash(reg.dnsName(label));
-        assertEq(IPermissionedResolver(resolver).text(node, "agent-status"), "active");
-        assertEq(IPermissionedResolver(resolver).text(node, "email"), "t@x.y");
+        assertEq(_text(resolver, label, "agent-status"), "active");
+        assertEq(_text(resolver, label, "email"), "t@x.y");
         assertTrue(IEAC(resolver).hasRootRoles(1 << 4, owner));
         assertFalse(IEAC(resolver).hasRootRoles(1 << 4, address(reg)));
+    }
+
+    function _text(address resolver, string memory label, string memory key) internal view returns (string memory) {
+        bytes memory dns = reg.dnsName(label);
+        bytes memory v = IExtendedResolver(resolver).resolve(dns, abi.encodeCall(ITextResolver.text, (reg.namehash(dns), key)));
+        return abi.decode(v, (string));
     }
 
     function test_guardianBrakeOnly() public {

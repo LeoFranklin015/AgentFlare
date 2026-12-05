@@ -4,9 +4,9 @@ import { createWalletClient, encodeFunctionData, getAddress, http, keccak256, na
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { accountSetters, consentTypedData, verifyAccounts } from "../packages/ens/accounts";
-import { RESOLVER_ADMIN_ROLES } from "../packages/ens/create";
-import { contract, makeClient, resolveTexts, resolverAbi } from "../packages/ens/index";
-const RPC = "https://ethereum-sepolia-rpc.publicnode.com", LABEL = process.env.SHOP_LABEL ?? "hoodiehut", NAME = `${LABEL}.eth`, STATE = ".secrets/shop.json";
+import { resolverInit } from "../packages/ens/create";
+import { contract, dnsEncode, makeClient, resolveTexts, resolverAbi } from "../packages/ens/index";
+const RPC = "https://ethereum-sepolia-rpc.publicnode.com", LABEL = process.env.SHOP_LABEL ?? "hoodiehut", NAME = `${LABEL}.eth`, STATE = process.env.SHOP_STATE ?? ".secrets/shop.json";
 const raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim(), owner = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
 const pc = makeClient(RPC), wc = createWalletClient({ account: owner, chain: sepolia, transport: http(RPC) });
 const st: any = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, "utf8")) : {};
@@ -26,12 +26,12 @@ const factory = contract("VerifiableFactory"), impl = contract("PermissionedReso
 const read = (c: any, fn: string, args: unknown[] = []) => pc.readContract({ ...c, functionName: fn, args } as any) as Promise<any>;
 console.log(`shop ${NAME} signing key ${shop.address}`);
 if (!st.resolver) {
-  const node = namehash(NAME), expiresAt = BigInt(Math.floor(Date.now() / 1000) + 180 * 86400);
+  const dns = dnsEncode(NAME), expiresAt = BigInt(Math.floor(Date.now() / 1000) + 180 * 86400);
   const sig = await shop.signTypedData(consentTypedData(NAME, 11155111, 11155111, shop.address, expiresAt));
-  const t = (k: string, v: string) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [node, k, v] });
+  const t = (k: string, v: string) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dns, k, v] });
   const setters = [t("description", "Hoodie Hut: fictional demo shop for Agentflare (no real orders or payments)"), t("url", "https://shop.leofranklin.me"), t("email", "shop@agents.leofranklin.me"), t("agent-endpoint[mcp]", "https://shop.leofranklin.me/mcp"),
-    encodeFunctionData({ abi: resolverAbi, functionName: "setAddr", args: [node, shop.address] }), ...accountSetters(NAME, 11155111, shop.address, expiresAt, sig)];
-  st.resolver = getAddress(await send("deploy shop resolver", factory, "deployProxy", [impl.address, BigInt(keccak256(toHex(`${NAME}:${Date.now()}`))), encodeFunctionData({ abi: impl.abi, functionName: "initialize", args: [owner.address, RESOLVER_ADMIN_ROLES, setters] })]) as Address); save();
+    encodeFunctionData({ abi: resolverAbi, functionName: "setAddress", args: [dns, 60n, shop.address] }), ...accountSetters(NAME, 11155111, shop.address, expiresAt, sig)];
+  st.resolver = getAddress(await send("deploy shop resolver", factory, "deployProxy", [impl.address, BigInt(keccak256(toHex(`${NAME}:${Date.now()}`))), resolverInit(owner.address, setters)]) as Address); save();
 }
 if (!st.registered) {
   if (!(await read(registrar, "isAvailable", [LABEL]))) throw new Error(`${NAME} not available`);

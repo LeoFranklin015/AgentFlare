@@ -1,6 +1,6 @@
 import { encodeFunctionData, namehash, verifyMessage } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
+import { buildCreateTxs, buildResumeTxs, grantStatusRole, revokeStatusRole } from "../../../packages/ens/create";
 import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
 import { LEGACY_SCOPES_KEY, SCOPES_KEY, contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
 import { buildRegistrarCreateTx, readLease, registrarCall, registrarFor, splitName } from "../../../packages/ens/registrar";
@@ -61,6 +61,12 @@ const hasRootRoles = (pc: ReturnType<typeof client>, sub: string, roles: bigint,
   pc.readContract({ ...userRegistry(sub), functionName: "hasRootRoles", args: [roles, who] } as any).then(Boolean).catch(() => false);
 
 /** Owner of `name`, its subregistry, and whether `addr` owns it or holds the operator roles on its subregistry. */
+/** The agent key for a new agent: an agent re-created under the same name by its owner keeps its key, so its JAW permission and app links carry over. */
+async function agentKeyFor(env: Env, name: string, addr: string): Promise<`0x${string}`> {
+  const prev = await env.DB.prepare("SELECT agent_key_enc FROM agents WHERE name = ? AND lower(owner_address) = ?").bind(name, addr).first<{ agent_key_enc: string }>();
+  return prev ? ((await decryptKey(env, prev.agent_key_enc)) as `0x${string}`) : generatePrivateKey();
+}
+
 async function nameAccess(env: Env, name: string, addr: string) {
   const pc = client(env);
   const [owner, sub] = await Promise.all([findOwner(pc, name, env.UNIVERSAL_RESOLVER), subregistryOf(pc, name)]);
@@ -188,7 +194,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     if (reg) {
       if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
       const lease = Math.min(Math.max(1, Number(b.lease_days ?? 30)) * 86400, reg.maxLease);
-      const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
+      const pk = await agentKeyFor(env, name, addr), agentKey = privateKeyToAccount(pk).address;
       try {
         const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
         const tx = await buildRegistrarCreateTx(pc, reg, { owner: addr as `0x${string}`, label, parent, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Agentflare agent ${name}`).slice(0, 280), lease, consent: { expiresAt, signature } });
@@ -209,7 +215,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       }
     }
     if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
-    const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
+    const pk = await agentKeyFor(env, name, addr), agentKey = privateKeyToAccount(pk).address;
     try {
       const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
       const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Agentflare agent ${name}`).slice(0, 280), consent: { expiresAt, signature } });
@@ -230,7 +236,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const g = await readGate(pc, { urOverride: env.UNIVERSAL_RESOLVER, agentName: p.name, resolver: p.resolver_address, agentKey: p.agent_key_address, block: await pc.getBlockNumber() });
     if (g.resolverOnChain?.toLowerCase() !== p.resolver_address.toLowerCase() || !g.agentKeyLive) return json({ error: "not visible on-chain yet", resolves: !!g.resolverOnChain, live: g.agentKeyLive }, 409);
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO agents (name, hostname, email_local, agent_key_address, agent_key_enc, owner_address, resolver_address, created_at) VALUES (?,?,?,?,?,?,?,?)").bind(p.name, nameToHost(p.name, env.LIMEN_DOMAIN), nameToEmailLocal(p.name), p.agent_key_address, p.agent_key_enc, p.owner_address, p.resolver_address, now()),
+      env.DB.prepare("INSERT INTO agents (name, hostname, email_local, agent_key_address, agent_key_enc, owner_address, resolver_address, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET agent_key_address = excluded.agent_key_address, agent_key_enc = excluded.agent_key_enc, owner_address = excluded.owner_address, resolver_address = excluded.resolver_address").bind(p.name, nameToHost(p.name, env.LIMEN_DOMAIN), nameToEmailLocal(p.name), p.agent_key_address, p.agent_key_enc, p.owner_address, p.resolver_address, now()),
       env.DB.prepare("DELETE FROM agents_pending WHERE name = ?").bind(p.name),
     ]);
     return json({ name: p.name, mcp_url: `https://${nameToHost(p.name, env.LIMEN_DOMAIN)}/mcp`, email: `${nameToEmailLocal(p.name)}@${env.MAIL_DOMAIN}` });
@@ -317,10 +323,10 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     }
     switch (b.action) {
       case "revoke_agent": case "restore_agent":
-        data = encodeFunctionData({ abi: resolverAbi, functionName: "authorizeTextRoles", args: [dnsEncode(a.name), "agent-status", a.agent_key_address, b.action === "restore_agent"] }); break;
+        data = b.action === "restore_agent" ? grantStatusRole(a.name, a.agent_key_address as `0x${string}`) : revokeStatusRole(a.agent_key_address as `0x${string}`); break;
       case "revoke_app": case "restore_app":
         if (!conn.endsWith(`.${a.name}`)) return json({ error: "connection must be a child of the agent" }, 400);
-        data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [[SCOPES_KEY, LEGACY_SCOPES_KEY].map((k, i) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(conn), k, b.action === "restore_app" && i === 0 ? SCOPES.join(",") : ""] }))] }); break;
+        data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [[SCOPES_KEY, LEGACY_SCOPES_KEY].map((k, i) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsEncode(conn), k, b.action === "restore_app" && i === 0 ? SCOPES.join(",") : ""] }))] }); break;
       case "publish_accounts": {
         const pk = (await decryptKey(env, a.agent_key_enc)) as `0x${string}`, expiresAt = BigInt(now() + CONSENT_TTL);
         const signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(a.name, CHAIN, CHAIN, a.agent_key_address as `0x${string}`, expiresAt));
@@ -329,7 +335,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       case "publish_wallet": {
         const w = await getWallet(env, a.name);
         if (!w) return json({ error: "connect a JAW wallet first" }, 400);
-        data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(a.name), "agentflare-wallet", w.account] }); break;
+        data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsEncode(a.name), "agentflare-wallet", w.account] }); break;
       }
       default: return json({ error: "unknown action" }, 400);
     }
