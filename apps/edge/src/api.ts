@@ -1,4 +1,4 @@
-import { createWalletClient, encodeFunctionData, http, namehash } from "viem";
+import { createWalletClient, decodeAbiParameters, encodeFunctionData, getAddress, http, isErc6492Signature, namehash, parseErc6492Signature } from "viem";
 import { sepolia } from "viem/chains";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs, grantStatusRole, revokeStatusRole } from "../../../packages/ens/create";
@@ -158,6 +158,17 @@ async function messages(req: Request, env: Env, a: AgentRow, id?: string): Promi
   return json({ ...rest, text, links: JSON.parse(links ?? "[]"), otp: otp_code ? { code: otp_code, confidence: otp_confidence } : null });
 }
 
+const JAW_FACTORY = "0x5803c076563C85799989d42Fc00292A8aE52fa9E";
+/** Deploys a signed-in JAW account on Sepolia from its ERC-6492 factory data, paid by the sponsor, so its owner actions skip a deploy in their first user operation. */
+async function deployJawAccount(env: Env, account: string, signature: `0x${string}`) {
+  if (!env.SPONSOR_KEY || !isErc6492Signature(signature)) return;
+  const { address: factory, data } = parseErc6492Signature(signature), pc = client(env);
+  if (!factory || !data || getAddress(factory) !== JAW_FACTORY) return;
+  if (((await pc.getCode({ address: account as `0x${string}` })) ?? "0x") !== "0x") return;
+  const sponsor = privateKeyToAccount(env.SPONSOR_KEY as `0x${string}`), r = await pc.call({ account: sponsor, to: factory, data });
+  if (!r.data || getAddress(decodeAbiParameters([{ type: "address" }], r.data)[0]) !== getAddress(account)) return;
+  await createWalletClient({ account: sponsor, chain: sepolia, transport: http(env.SEPOLIA_RPC_URL) }).sendTransaction({ to: factory, data });
+}
 export async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/session/nonce" && req.method === "POST") {
     const { address } = (await req.json().catch(() => ({}))) as any;
@@ -174,6 +185,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(p.id).run();
     const good = await verifySignature(env, p.address, p.message, signature);
     if (!good) return json({ error: "bad signature" }, 403);
+    await deployJawAccount(env, p.address, signature).catch(() => {});
     const token = randomToken(32);
     await env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, token), "session", p.address, "", "", now() + SESSION_TTL).run();
     return json({ token, address: p.address, expires_in: SESSION_TTL });
