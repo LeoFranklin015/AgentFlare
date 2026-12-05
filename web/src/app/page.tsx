@@ -1,103 +1,45 @@
-import Image from "next/image";
+"use client";
+import Link from "next/link";
+import { ClaimCard } from "@/components/home/claim-card";
+import { Empty, PageHeader } from "@/components/shared/bits";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { plural } from "@/lib/format";
+import { href } from "@/lib/routes";
+import { useZones } from "@/lib/zones";
 
-export default function Home() {
+/** Home: claim a free name when the owner has none, and every name with its 24h traffic. */
+export default function HomePage() {
+  const { zones } = useZones();
+  // Imported names are listed as zones; agents under a parent the owner does not hold (agentflare.eth) are listed one by one.
+  const rows = (zones ?? []).flatMap((z) => z.imported
+    ? [{ name: z.name, to: href.zone(z.name), kind: "Name", detail: plural(z.agents, "agent"), requests: z.requests, refused: z.refused }]
+    : z.names.map((n) => ({ name: n.name, to: href.agent(n.name), kind: "Agent", detail: `under ${z.name}`, requests: n.requests, refused: n.refused })));
+  const hasFree = zones?.some((z) => z.name === "agentflare.eth" && z.agents > 0);
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
-
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+    <div className="grid gap-6">
+      <PageHeader title="Home" description="Identity, permissions and liveness live in ENS. Agentflare enforces them on every request." />
+      {zones && !hasFree ? <ClaimCard /> : null}
+      <Card className="py-0">
+        {!zones ? <div className="grid gap-2 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8" />)}</div> : rows.length ? (
+          <Table>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Type</TableHead><TableHead /><TableHead className="text-right">Requests (24h)</TableHead><TableHead className="text-right">Blocked</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.name}>
+                  <TableCell><Link className="font-medium hover:underline" href={r.to}>{r.name}</Link></TableCell>
+                  <TableCell><Badge variant="secondary">{r.kind}</Badge></TableCell>
+                  <TableCell className="text-muted-foreground">{r.detail}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.requests}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.refused}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <Empty>No names yet. Claim a free agent name above, or add an ENS name you own.</Empty>}
+      </Card>
     </div>
   );
 }
