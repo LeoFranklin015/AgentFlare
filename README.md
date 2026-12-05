@@ -99,6 +99,8 @@ FACTORY=<VerifiableFactory> RESOLVER_IMPL=<PermissionedResolverImpl> forge test
 
 Scopes: `identity:read`, `inbox:read`, `inbox:send`, `wallet:read`, `wallet:spend`.
 
+Every agent host also serves a public agent card at `/.well-known/agent-card.json`, read live from its ENS records: description (`agent-context`), MCP endpoint, email, wallet, liveness and ENSIP-28 accounts with their verification result.
+
 ## Run it
 
 Requirements: Node 22, Foundry, a Cloudflare account (Free works), a Resend key for the mail domain, a Sepolia key with test ETH.
