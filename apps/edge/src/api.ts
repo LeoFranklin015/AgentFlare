@@ -46,6 +46,29 @@ async function agentView(env: Env, a: AgentRow) {
 
 const parentOf = (name: string) => name.split(".").slice(1).join(".");
 const DAY = 86400;
+// Root roles an imported name's owner delegates on its subregistry so another account can run agents under it.
+const OPERATOR_ROLES = { registrar: 1n << 0n, renew: 1n << 16n };
+const OPERATOR_BITMAP = OPERATOR_ROLES.registrar | OPERATOR_ROLES.renew;
+const userRegistry = (address: string) => ({ address: address as `0x${string}`, abi: contract("UserRegistryImpl").abi });
+
+async function subregistryOf(pc: ReturnType<typeof client>, name: string): Promise<string | null> {
+  if (name.split(".").length !== 2) return null;
+  const sub = String(await pc.readContract({ ...contract("ETHRegistry"), functionName: "getSubregistry", args: [name.split(".")[0]] } as any).catch(() => "0x0000000000000000000000000000000000000000"));
+  return /^0x0{40}$/i.test(sub) ? null : sub;
+}
+
+const hasRootRoles = (pc: ReturnType<typeof client>, sub: string, roles: bigint, who: string) =>
+  pc.readContract({ ...userRegistry(sub), functionName: "hasRootRoles", args: [roles, who] } as any).then(Boolean).catch(() => false);
+
+/** Owner of `name`, its subregistry, and whether `addr` owns it or holds the operator roles on its subregistry. */
+async function nameAccess(env: Env, name: string, addr: string) {
+  const pc = client(env);
+  const [owner, sub] = await Promise.all([findOwner(pc, name, env.UNIVERSAL_RESOLVER), subregistryOf(pc, name)]);
+  const owned = !!owner && owner.toLowerCase() === addr;
+  const operator = !owned && !!sub && (await hasRootRoles(pc, sub, OPERATOR_ROLES.registrar, addr));
+  return { owner, sub, owned, operator };
+}
+
 async function listZones(env: Env, addr: string) {
   const [zs, ags, st] = await Promise.all([
     env.DB.prepare("SELECT name, added_at FROM zones WHERE owner_address = ?").bind(addr).all<any>(),
@@ -91,7 +114,7 @@ async function zoneView(env: Env, addr: string, zone: { name: string; added_at: 
     ]);
   }
   return {
-    name: zone.name, added_at: zone.added_at, owner, owned: owner?.toLowerCase() === addr, subregistry, expiry,
+    name: zone.name, added_at: zone.added_at, owner, owned: owner?.toLowerCase() === addr || (!!subregistry && !/^0x0{40}$/i.test(subregistry) && await hasRootRoles(pc, subregistry, OPERATOR_ROLES.registrar, addr)), role: owner?.toLowerCase() === addr ? "owner" : "operator", subregistry, expiry,
     universal_resolver: universalResolver(env.UNIVERSAL_RESOLVER).address, edge_domain: env.LIMEN_DOMAIN, mail_domain: env.MAIL_DOMAIN,
     agents, connections, logs: logs.results, hourly: hourly.results, tools: tools.results, mail: mail.results,
   };
@@ -173,8 +196,8 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
         return json({ name, registrar: reg.address, agent_key: agentKey, txs: [{ ...tx, from: addr }] });
       } catch (e: any) { return json({ error: `registrar refused: ${e.shortMessage ?? e.message}` }, 400); }
     }
-    const parentOwner = await findOwner(pc, parent, env.UNIVERSAL_RESOLVER);
-    if (parentOwner?.toLowerCase() !== addr) return json({ error: `${parent} is not owned by ${addr} in ENSv2` }, 403);
+    const access = await nameAccess(env, parent, addr);
+    if (!access.owned && !access.operator) return json({ error: `${parent} is not owned by ${addr} in ENSv2, and ${addr} holds no operator roles on it` }, 403);
     const pend = await env.DB.prepare("SELECT * FROM agents_pending WHERE name = ? AND owner_address = ?").bind(name, addr).first<any>();
     if (pend) {
       const g = await readGate(pc, { urOverride: env.UNIVERSAL_RESOLVER, agentName: name, resolver: pend.resolver_address, agentKey: pend.agent_key_address, block: await pc.getBlockNumber() });
@@ -213,14 +236,43 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     return json({ name: p.name, mcp_url: `https://${nameToHost(p.name, env.LIMEN_DOMAIN)}/mcp`, email: `${nameToEmailLocal(p.name)}@${env.MAIL_DOMAIN}` });
   }
   if (path === "/api/zones" && req.method === "GET") return json({ address: addr, zones: await listZones(env, addr) });
-  if (path === "/api/zones" && req.method === "POST") {
+  if (path === "/api/zones/inspect" && req.method === "POST") {
     const name = String(((await req.json().catch(() => ({}))) as any).name ?? "").toLowerCase().trim();
+    if (!/^[a-z0-9-]+\.eth$/.test(name)) return json({ error: "Enter a second-level ENS name like example.eth" }, 400);
+    const a = await nameAccess(env, name, addr);
+    if (!a.owner) return json({ error: `${name} is not registered in ENSv2 on Sepolia` }, 404);
+    const pc = client(env);
+    const expiry = Number(await pc.readContract({ ...contract("ETHRegistry"), functionName: "findExpiry", args: [name.split(".")[0]] } as any).catch(() => 0));
+    const canDelegate = a.owned && !!a.sub && (await hasRootRoles(pc, a.sub, OPERATOR_BITMAP << 128n, addr));
+    const imported = !!(await env.DB.prepare("SELECT 1 FROM zones WHERE name = ? AND owner_address = ?").bind(name, addr).first());
+    return json({ name, owner: a.owner, owned: a.owned, operator: a.operator, subregistry: a.sub, expiry, can_delegate: canDelegate, imported });
+  }
+  if (path === "/api/zones/operator" && req.method === "POST") {
+    const b = (await req.json().catch(() => ({}))) as any;
+    const name = String(b.name ?? "").toLowerCase().trim(), operator = String(b.operator ?? "");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(operator)) return json({ error: "Operator must be an Ethereum address" }, 400);
+    if (operator.toLowerCase() === addr) return json({ error: "That is the wallet you are signed in with" }, 400);
+    const a = await nameAccess(env, name, addr);
+    if (!a.owned) return json({ error: `Only the owner of ${name} can change its operators` }, 403);
+    if (!a.sub) return json({ error: `${name} has no subname registry, so there is nothing to delegate` }, 409);
+    const fn = b.revoke ? "revokeRootRoles" : "grantRootRoles";
+    return json({ tx: { from: addr, to: a.sub, data: encodeFunctionData({ abi: contract("UserRegistryImpl").abi, functionName: fn, args: [OPERATOR_BITMAP, operator] } as any) }, roles: OPERATOR_BITMAP.toString() });
+  }
+  if (path === "/api/zones" && req.method === "POST") {
+    const b = (await req.json().catch(() => ({}))) as any;
+    const name = String(b.name ?? "").toLowerCase().trim();
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.eth$/.test(name)) return json({ error: "Enter an ENS name like example.eth" }, 400);
-    const owner = await findOwner(client(env), name, env.UNIVERSAL_RESOLVER);
-    if (!owner) return json({ error: `${name} is not registered in ENSv2 on Sepolia` }, 404);
-    if (owner.toLowerCase() !== addr) return json({ error: `${name} is owned by ${owner}, not your wallet` }, 403);
-    await env.DB.prepare("INSERT OR IGNORE INTO zones (name, owner_address, added_at) VALUES (?,?,?)").bind(name, addr, now()).run();
-    return json({ name });
+    const a = await nameAccess(env, name, addr);
+    if (!a.owner) return json({ error: `${name} is not registered in ENSv2 on Sepolia` }, 404);
+    if (!a.owned && !a.operator) return json({ error: `${name} is owned by ${a.owner}, and your wallet holds no operator roles on it` }, 403);
+    const rows = [addr];
+    if (b.operator && a.owned) {
+      const op = String(b.operator).toLowerCase();
+      if (!/^0x[0-9a-f]{40}$/.test(op) || !a.sub || !(await hasRootRoles(client(env), a.sub, OPERATOR_BITMAP, op))) return json({ error: "The operator does not hold the roles on-chain yet" }, 409);
+      rows.push(op);
+    }
+    for (const r of rows) await env.DB.prepare("INSERT OR IGNORE INTO zones (name, owner_address, added_at) VALUES (?,?,?)").bind(name, r, now()).run();
+    return json({ name, role: a.owned ? "owner" : "operator" });
   }
   const z = /^\/api\/zones\/([a-z0-9.-]+\.eth)$/.exec(path);
   if (z) {
