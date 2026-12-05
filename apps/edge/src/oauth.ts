@@ -1,3 +1,5 @@
+import { getAddress } from "viem";
+import { createSiweMessage, generateSiweNonce } from "viem/siwe";
 import { encodeConnectionRecords, findOwner } from "../../../packages/ens/index";
 import { isValidLabel } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
@@ -50,7 +52,7 @@ export async function consentApi(req: Request, env: Env, agent: AgentRow, step: 
     const address = String(b.address ?? "").toLowerCase(), scopes = (b.scopes as string[] ?? []).filter((s) => (SCOPES as readonly string[]).includes(s));
     if (!/^0x[0-9a-f]{40}$/.test(address) || !scopes.length) return err("invalid_request", "address and at least one scope required");
     const host = new URL(req.url).host;
-    const message = `${host} wants you to sign in with your Ethereum account:\n${address}\n\nAuthorize an app to act as ${agent.name} with scopes: ${scopes.join(", ")}\n\nURI: https://${host}/authorize\nVersion: 1\nChain ID: 11155111\nNonce: ${p.id}\nIssued At: ${new Date().toISOString()}`;
+    const message = createSiweMessage({ domain: host, address: getAddress(address), statement: `Authorize an app to act as ${agent.name} with scopes: ${scopes.join(", ")}`, uri: `https://${host}/authorize`, version: "1", chainId: 11155111, nonce: generateSiweNonce(), issuedAt: new Date(), expirationTime: new Date(p.expires_at * 1000) });
     await env.DB.prepare("UPDATE oauth_pending SET address = ?, message = ?, scopes = ? WHERE id = ?").bind(address, message, scopes.join(","), p.id).run();
     return json({ message });
   }

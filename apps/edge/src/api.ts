@@ -1,5 +1,6 @@
 import { createWalletClient, decodeAbiParameters, encodeFunctionData, getAddress, http, isErc6492Signature, namehash, parseErc6492Signature } from "viem";
 import { sepolia } from "viem/chains";
+import { createSiweMessage, generateSiweNonce } from "viem/siwe";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs, grantStatusRole, revokeStatusRole } from "../../../packages/ens/create";
 import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
@@ -181,8 +182,8 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
   if (path === "/api/session/nonce" && req.method === "POST") {
     const { address } = (await req.json().catch(() => ({}))) as any;
     if (!/^0x[0-9a-fA-F]{40}$/.test(address ?? "")) return json({ error: "address required" }, 400);
-    const host = new URL(req.url).host, nonce = randomToken(12);
-    const message = `${host} wants you to sign in with your Ethereum account:\n${address.toLowerCase()}\n\nSign in to the Agentflare console.\n\nURI: https://${host}\nVersion: 1\nChain ID: 11155111\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
+    const host = new URL(req.url).host, nonce = generateSiweNonce();
+    const message = createSiweMessage({ domain: host, address: getAddress(address), statement: "Sign in to the Agentflare console.", uri: `https://${host}`, version: "1", chainId: 11155111, nonce, issuedAt: new Date(), expirationTime: new Date(Date.now() + 600_000) });
     await env.DB.prepare("INSERT INTO oauth_pending (id, agent_name, client_id, redirect_uri, code_challenge, scopes, address, message, expires_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(nonce, "", "console", "", "", "", address.toLowerCase(), message, now() + 600).run();
     return json({ nonce, message });
   }
