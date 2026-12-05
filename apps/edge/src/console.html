@@ -353,5 +353,6 @@ const {nonce,message}=await call('/api/session/nonce',{method:'POST',body:JSON.s
 const r=await call('/api/session/key',{method:'POST',body:JSON.stringify({nonce,signature,permission:s.permission})});
 S.token=r.token;S.address=r.address;sessionStorage.setItem('agentflare.token',r.token);sessionStorage.setItem('agentflare.addr',r.address);sessionStorage.setItem('agentflare.wallet','jaw');return true}catch(e){}}return false}
 async function enableSessions(){try{if(!(await keyLogin(S.address))){await jawSession();let ok=false;for(let i=0;i<6&&!ok;i++){ok=await keyLogin(S.address);if(!ok)await new Promise(r=>setTimeout(r,3000))}if(!ok)throw new Error('Session approved, but sign-in failed. Try again.')}toast('Sessions enabled');route()}catch(e){toast(e.message||String(e));render()}}
-if(!S.r){route();if(!S.token)keyLogin(S.address).then(ok=>ok?route():S.address&&enableSessions())}
+function hasSession(a){try{const x=JSON.parse(localStorage.getItem('agentflare.jawsess.'+(a||'').toLowerCase())||'null');return !!x&&Number(x.permission.end)>Date.now()/1000+600}catch(e){return false}}
+if(!S.r){route();if(!S.token)keyLogin(S.address).then(ok=>ok?route():S.address&&enableSessions());else if(S.address&&sessionStorage.getItem('agentflare.wallet')==='jaw'&&!hasSession(S.address))enableSessions()}
 </script></body></html>
