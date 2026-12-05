@@ -1,0 +1,17 @@
+export interface Env {
+  DB: D1Database;
+  LIMEN_DOMAIN: string; MAIL_DOMAIN: string; CONSOLE_HOST: string; SEPOLIA_RPC_URL: string; UNIVERSAL_RESOLVER: string;
+  AGENT_KEY_ENC_KEY: string; TOKEN_PEPPER: string; RESEND_API_KEY: string;
+}
+export interface AgentRow { name: string; hostname: string; email_local: string; agent_key_address: `0x${string}`; agent_key_enc: string; owner_address: `0x${string}`; resolver_address: `0x${string}`; created_at: number }
+export const now = () => Math.floor(Date.now() / 1000);
+export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "access-control-allow-origin": "*", ...headers } });
+const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const randomToken = (n = 32) => b64u(crypto.getRandomValues(new Uint8Array(n)));
+export const sha256b64u = async (s: string) => b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+export const hashToken = (env: Env, t: string) => sha256b64u(`${env.TOKEN_PEPPER}:${t}`);
+export const getAgent = (env: Env, name: string) => env.DB.prepare("SELECT * FROM agents WHERE name = ?").bind(name).first<AgentRow>();
+export const log = (env: Env, r: { agent_name?: string; connection_name?: string; kind: string; tool?: string; verdict: "ok" | "refused"; reason?: string }) =>
+  env.DB.prepare("INSERT INTO logs (ts, agent_name, connection_name, kind, tool, verdict, reason) VALUES (?,?,?,?,?,?,?)")
+    .bind(now(), r.agent_name ?? null, r.connection_name ?? null, r.kind, r.tool ?? null, r.verdict, r.reason ?? null).run();

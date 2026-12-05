@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS agents (name TEXT PRIMARY KEY, hostname TEXT NOT NULL, email_local TEXT NOT NULL UNIQUE, agent_key_address TEXT NOT NULL, agent_key_enc TEXT NOT NULL, owner_address TEXT NOT NULL, resolver_address TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, client_name TEXT, redirect_uris TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_pending (id TEXT PRIMARY KEY, agent_name TEXT NOT NULL, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, state TEXT, scopes TEXT NOT NULL, address TEXT, message TEXT, verified INTEGER DEFAULT 0, connection_name TEXT, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, connection_name TEXT NOT NULL, agent_name TEXT NOT NULL, code_challenge TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, client_id TEXT NOT NULL, connection_name TEXT NOT NULL, agent_name TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS connections (connection_name TEXT PRIMARY KEY, agent_name TEXT NOT NULL, app TEXT NOT NULL, client_id TEXT, consent_tx TEXT, confirmed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, agent_name TEXT NOT NULL, direction TEXT NOT NULL, from_addr TEXT, to_addr TEXT, subject TEXT, text TEXT, links TEXT, otp_code TEXT, otp_confidence REAL, received_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS messages_agent ON messages(agent_name, received_at DESC);
+CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, agent_name TEXT, connection_name TEXT, kind TEXT NOT NULL, tool TEXT, verdict TEXT NOT NULL, reason TEXT);
+CREATE INDEX IF NOT EXISTS logs_agent ON logs(agent_name, ts DESC);
