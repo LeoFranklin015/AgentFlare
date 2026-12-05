@@ -1,8 +1,7 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Empty, PageHeader } from "@/components/shared/bits";
+import { Empty, PageHeader, Status, Verdict } from "@/components/shared/bits";
 import * as S from "@/components/zone/sections";
 import type { ZoneSection } from "@/lib/routes";
 import type { Zone } from "@/lib/types";
@@ -21,7 +20,7 @@ export default function ZonePage() {
   }[section] ?? <S.Overview z={z} />;
   return (
     <div>
-      <PageHeader title={section === "overview" ? z.name : TITLES[section]} badges={<Badge variant="secondary">{z.role === "owner" ? "Owner" : "Operator"}</Badge>} description={section === "overview" ? "Agents under this name, and what Agentflare allowed or blocked for them." : z.name} />
+      <PageHeader title={section === "overview" ? z.name : TITLES[section]} badges={<><Status ok>Active</Status><Verdict>{z.role === "owner" ? "Owner" : "Operator"}</Verdict></>} description={section === "overview" ? "Agents under this name, and what Agentflare allowed or blocked for them." : z.name} />
       {body}
     </div>
   );

@@ -1,45 +1,55 @@
 "use client";
+import { Plus } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { ClaimCard } from "@/components/home/claim-card";
-import { Empty, PageHeader } from "@/components/shared/bits";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { ImportDialog } from "@/components/import-dialog";
+import { Empty, PageHeader, Status } from "@/components/shared/bits";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { plural } from "@/lib/format";
 import { href } from "@/lib/routes";
 import { useZones } from "@/lib/zones";
 
-/** Home: claim a free name when the owner has none, and every name with its 24h traffic. */
+/** Account home: every name the owner runs agents under, Cloudflare zone-list style. */
 export default function HomePage() {
   const { zones } = useZones();
+  const [query, setQuery] = useState(""), [importing, setImporting] = useState(false);
   // Imported names are listed as zones; agents under a parent the owner does not hold (agentflare.eth) are listed one by one.
   const rows = (zones ?? []).flatMap((z) => z.imported
-    ? [{ name: z.name, to: href.zone(z.name), kind: "Name", detail: plural(z.agents, "agent"), requests: z.requests, refused: z.refused }]
-    : z.names.map((n) => ({ name: n.name, to: href.agent(n.name), kind: "Agent", detail: `under ${z.name}`, requests: n.requests, refused: n.refused })));
+    ? [{ name: z.name, to: href.zone(z.name), sub: "ENSv2 · Sepolia", agents: z.agents as number | null, requests: z.requests, refused: z.refused }]
+    : z.names.map((n) => ({ name: n.name, to: href.agent(n.name), sub: `Agent under ${z.name}`, agents: null, requests: n.requests, refused: n.refused })));
+  const shown = rows.filter((r) => r.name.includes(query.trim().toLowerCase()));
   const hasFree = zones?.some((z) => z.name === "agentflare.eth" && z.agents > 0);
   return (
-    <div className="grid gap-6">
-      <PageHeader title="Home" description="Identity, permissions and liveness live in ENS. Agentflare enforces them on every request." />
+    <div>
+      <PageHeader title="Account home" description="ENS names whose agents run through Agentflare. Every request and every email is checked against ENS at the edge."
+        actions={<Button variant="outline" onClick={() => setImporting(true)}><Plus className="size-3.5" />Import a name</Button>} />
       {zones && !hasFree ? <ClaimCard /> : null}
-      <Card className="py-0">
-        {!zones ? <div className="grid gap-2 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8" />)}</div> : rows.length ? (
-          <Table>
-            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Type</TableHead><TableHead /><TableHead className="text-right">Requests (24h)</TableHead><TableHead className="text-right">Blocked</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.name}>
-                  <TableCell><Link className="font-medium hover:underline" href={r.to}>{r.name}</Link></TableCell>
-                  <TableCell><Badge variant="secondary">{r.kind}</Badge></TableCell>
-                  <TableCell className="text-muted-foreground">{r.detail}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.requests}</TableCell>
-                  <TableCell className="text-right tabular-nums">{r.refused}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : <Empty>No names yet. Claim a free agent name above, or add an ENS name you own.</Empty>}
-      </Card>
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="flex items-center gap-2.5 border-b border-border-soft px-5 py-3.5">
+          <Input className="w-72" placeholder="Search names…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="flex-1" />
+          <span className="text-[13.5px] text-muted-foreground">{plural(shown.length, "name")}</span>
+        </div>
+        {!zones ? <div className="grid gap-2 p-5">{[0, 1].map((i) => <Skeleton key={i} className="h-10" />)}</div> : shown.length ? shown.map((r) => (
+          <Link key={r.name} href={r.to} className="flex items-center gap-4 border-b border-border-soft px-5 py-4 last:border-b-0 hover:bg-[#fafafa] hover:no-underline">
+            <div className="grid size-9 shrink-0 place-items-center rounded-md border bg-muted font-bold text-muted-foreground">{r.name[0].toUpperCase()}</div>
+            <div className="min-w-0">
+              <div className="truncate text-base font-semibold text-primary">{r.name}</div>
+              <div className="mt-0.5 flex gap-3.5 text-[13px] text-muted-foreground"><Status ok>Active</Status><span>{r.sub}</span></div>
+            </div>
+            <div className="flex-1" />
+            {r.agents !== null ? <div className="text-right text-[13px] text-muted-foreground"><b className="text-[15px] text-foreground">{r.agents}</b> {plural(r.agents, "agent").replace(/^\d+ /, "")}</div> : null}
+            <div className="w-40 text-right text-[13px] text-muted-foreground">
+              <b className="text-[15px] text-foreground">{r.requests}</b> requests (24h)
+              {r.refused ? <div className="text-destructive">{r.refused} blocked</div> : null}
+            </div>
+          </Link>
+        )) : <Empty>{rows.length ? "No names match." : "No names yet. Claim a free agentflare.eth name above, or import an ENSv2 name you own."}</Empty>}
+      </div>
+      <ImportDialog open={importing} onOpenChange={setImporting} />
     </div>
   );
 }
