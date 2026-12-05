@@ -11,6 +11,6 @@
     ]
   },
   "include": [
-    "scripts"
+    "backend/scripts"
   ]
 }

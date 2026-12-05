@@ -1,0 +1,32 @@
+// Kill-switch check: revoke the app (clear agentflare-scopes) -> app_revoked; revoke the agent
+// (revoke the agent key's agent-status role) -> agent_revoked and inbound mail refused; then restore both.
+import fs from "node:fs";
+import { createPublicClient, createWalletClient, http, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { sepolia } from "viem/chains";
+import { grantStatusRole, revokeStatusRole } from "../src/ens/create";
+import { dnsEncode, resolverAbi } from "../src/ens/index";
+const BASE = "https://research--agentflare.leofranklin.me", RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+const raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const owner = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
+const pub = createPublicClient({ chain: sepolia, transport: http(RPC) });
+const wallet = createWalletClient({ chain: sepolia, transport: http(RPC), account: owner });
+const st = JSON.parse(fs.readFileSync(".secrets/step0.json", "utf8"));
+const { token, connection } = JSON.parse(fs.readFileSync(".secrets/e2e-token.json", "utf8"));
+const agentKey = privateKeyToAccount(st.agentKey).address, resolver = st.agentResolver as Hex, agent = "research.agentflare.eth";
+const call = async (name: string, args: unknown = {}) => ((await (await fetch(BASE + "/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()) as any).result?.structuredContent;
+const tx = async (label: string, fn: string, args: unknown[]) => { const h = await wallet.writeContract({ address: resolver, abi: resolverAbi, functionName: fn, args } as any); await pub.waitForTransactionReceipt({ hash: h }); console.log(`✓ ${label} ${h}`); await new Promise((r) => setTimeout(r, 14000)); };
+const sendRaw = async (label: string, data: Hex) => { const h = await wallet.sendTransaction({ to: resolver, data }); await pub.waitForTransactionReceipt({ hash: h }); console.log(`✓ ${label} ${h}`); };
+const scopes = "identity:read,inbox:read,inbox:send";
+console.log("baseline:", (await call("identity_whoami"))?.name ?? "fail");
+await tx("revoke app", "setText", [dnsEncode(connection), "agentflare-scopes", ""]);
+console.log("after app revoke:", await call("identity_whoami"));
+await tx("restore app", "setText", [dnsEncode(connection), "agentflare-scopes", scopes]);
+console.log("after app restore:", (await call("identity_whoami"))?.name ?? "fail");
+await sendRaw("revoke agent", revokeStatusRole(agentKey));
+console.log("after agent revoke:", await call("identity_whoami"));
+const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: "probe <probe@agents.leofranklin.me>", to: ["research.agentflare@agents.leofranklin.me"], subject: "probe while revoked", text: "code 111222" }) });
+console.log("mail probe sent:", r.status, "(expect Worker 550 → see logs mail_in refused)");
+await new Promise((r) => setTimeout(r, 25000));
+await sendRaw("re-grant agent", grantStatusRole(agent, agentKey));
+console.log("after re-grant:", (await call("identity_whoami"))?.name ?? "fail");
