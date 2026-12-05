@@ -43,7 +43,7 @@ describe("otp extraction", () => {
   it("prefers hinted codes over years and order numbers", () => {
     expect(extractOtp("Receipt 2026", "Order 1234 shipped. Your one-time code: 778899")?.code).toBe("778899");
   });
-  it("ignores order IDs", () => expect(extractOtp("Order HH-E81RTM confirmed", "Thanks! Order HH-E81RTM: 1 x Limen Hoodie (size L).")).toBeNull());
+  it("ignores order IDs", () => expect(extractOtp("Order HH-E81RTM confirmed", "Thanks! Order HH-E81RTM: 1 x Agentflare Hoodie (size L).")).toBeNull());
   it("ignores codes in quoted replies", () => {
     expect(extractOtp("Re: Console test", "Got it, thanks.\n\nOn 12/5/2026, 12:10 PM, a@b.c wrote:\n> your verification code is 552817")).toBeNull();
     expect(extractOtp("Re: hi", "new code 123456\n> old code 999999")?.code).toBe("123456");

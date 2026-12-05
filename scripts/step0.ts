@@ -118,7 +118,7 @@ async function main() {
     const set = (k: string, v: string) => encodeFunctionData({ abi: resolverImpl.abi, functionName: "setText", args: [node, k, v] });
     const setters = [
       set("agent-status", "active"),
-      set("agent-context", `Limen agent ${agentName}`),
+      set("agent-context", `Agentflare agent ${agentName}`),
       set("agent-endpoint[mcp]", `https://${AGENT}--${PARENT}.leofranklin.me/mcp`),
       encodeFunctionData({ abi: resolverImpl.abi, functionName: "setAddr", args: [node, agent.address] }),
     ];
@@ -134,8 +134,8 @@ async function main() {
   });
 
   await step("appRecords", () => send(`setText ${appName} (data-only)`, res, "multicall", [[
-    encodeFunctionData({ abi: res.abi, functionName: "setText", args: [namehash(appName), "limen-app", "Claude"] }),
-    encodeFunctionData({ abi: res.abi, functionName: "setText", args: [namehash(appName), "limen-scopes", "inbox.read,inbox.send,profile.read"] }),
+    encodeFunctionData({ abi: res.abi, functionName: "setText", args: [namehash(appName), "agentflare-app", "Claude"] }),
+    encodeFunctionData({ abi: res.abi, functionName: "setText", args: [namehash(appName), "agentflare-scopes", "inbox.read,inbox.send,profile.read"] }),
   ]]));
 
   const resource = textResource(agentName, "agent-status");
@@ -145,7 +145,7 @@ async function main() {
   console.log("\nUniversal Resolver reads:");
   console.log(`  findResolver(${agentName}) =`, (await read(ur, "findResolver", [dnsEncode(agentName)]))[0]);
   console.log(`  findResolver(${appName}) =`, (await read(ur, "findResolver", [dnsEncode(appName)]))[0]);
-  for (const [n, k] of [[agentName, "agent-status"], [agentName, "agent-endpoint[mcp]"], [appName, "limen-scopes"], [appName, "limen-app"]])
+  for (const [n, k] of [[agentName, "agent-status"], [agentName, "agent-endpoint[mcp]"], [appName, "agentflare-scopes"], [appName, "agentflare-app"]])
     console.log(`  text(${n}, ${k}) = ${await urText(n, k)}`);
 
   console.log("\nKill switch:");

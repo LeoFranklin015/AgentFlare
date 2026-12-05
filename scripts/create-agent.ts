@@ -2,7 +2,7 @@
 import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-const B = "https://limen.leofranklin.me", RPC = "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const B = "https://agentflare.leofranklin.me", RPC = "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
 const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
 const pub = createPublicClient({ chain: sepolia, transport: http(RPC) }), wallet = createWalletClient({ chain: sepolia, transport: http(RPC), account: o });
 let tok = "";
@@ -10,7 +10,7 @@ const post = async (p: string, b: unknown) => { const r = await fetch(B + p, { m
 const n = await post("/api/session/nonce", { address: o.address });
 tok = (await post("/api/session/verify", { nonce: n.nonce, signature: await o.signMessage({ message: n.message }) })).token;
 const label = process.env.LABEL ?? "scout";
-const prep = await post("/api/agents/prepare", { parent: process.env.PARENT ?? "agentflare.eth", label, context: process.env.CONTEXT ?? "Scout agent created from the Limen console" });
+const prep = await post("/api/agents/prepare", { parent: process.env.PARENT ?? "agentflare.eth", label, context: process.env.CONTEXT ?? "Scout agent created from the Agentflare console" });
 console.log("prepare:", prep.status, prep.error ?? `${prep.name} resolver=${prep.resolver} txs=${prep.txs?.length}`);
 if (!prep.txs) process.exit(1);
 for (const t of prep.txs) { const h = await wallet.sendTransaction({ to: t.to, data: t.data }); const rc = await pub.waitForTransactionReceipt({ hash: h }); console.log(`  ${rc.status} ${t.label} ${h}`); }

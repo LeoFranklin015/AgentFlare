@@ -1,4 +1,4 @@
-// Agent flow without Claude: shop MCP signup -> Limen inbox_wait_for_otp -> verify -> order -> confirmation mail.
+// Agent flow without Claude: shop MCP signup -> Agentflare inbox_wait_for_otp -> verify -> order -> confirmation mail.
 import fs from "node:fs";
 const LIMEN = "https://research--agentflare.leofranklin.me/mcp", SHOP = "https://shop.leofranklin.me/mcp";
 const { token } = JSON.parse(fs.readFileSync(".secrets/e2e-token.json", "utf8"));

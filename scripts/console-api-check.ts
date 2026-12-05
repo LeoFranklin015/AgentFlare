@@ -1,6 +1,6 @@
 import { privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
-const B = "https://limen.leofranklin.me", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const B = "https://agentflare.leofranklin.me", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
 const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
 const post = async (p: string, b: unknown, t?: string) => (await fetch(B + p, { method: "POST", headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(b) })).json() as any;
 const n = await post("/api/session/nonce", { address: o.address });

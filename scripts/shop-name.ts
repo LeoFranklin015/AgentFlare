@@ -29,7 +29,7 @@ if (!st.resolver) {
   const node = namehash(NAME), expiresAt = BigInt(Math.floor(Date.now() / 1000) + 180 * 86400);
   const sig = await shop.signTypedData(consentTypedData(NAME, 11155111, 11155111, shop.address, expiresAt));
   const t = (k: string, v: string) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [node, k, v] });
-  const setters = [t("description", "Hoodie Hut: fictional demo shop for Limen (no real orders or payments)"), t("url", "https://shop.leofranklin.me"), t("email", "shop@agents.leofranklin.me"), t("agent-endpoint[mcp]", "https://shop.leofranklin.me/mcp"),
+  const setters = [t("description", "Hoodie Hut: fictional demo shop for Agentflare (no real orders or payments)"), t("url", "https://shop.leofranklin.me"), t("email", "shop@agents.leofranklin.me"), t("agent-endpoint[mcp]", "https://shop.leofranklin.me/mcp"),
     encodeFunctionData({ abi: resolverAbi, functionName: "setAddr", args: [node, shop.address] }), ...accountSetters(NAME, 11155111, shop.address, expiresAt, sig)];
   st.resolver = getAddress(await send("deploy shop resolver", factory, "deployProxy", [impl.address, BigInt(keccak256(toHex(`${NAME}:${Date.now()}`))), encodeFunctionData({ abi: impl.abi, functionName: "initialize", args: [owner.address, RESOLVER_ADMIN_ROLES, setters] })]) as Address); save();
 }

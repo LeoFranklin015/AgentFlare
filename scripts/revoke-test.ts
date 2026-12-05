@@ -1,4 +1,4 @@
-// Kill-switch check: revoke the app (clear limen-scopes) -> app_revoked; revoke the agent
+// Kill-switch check: revoke the app (clear agentflare-scopes) -> app_revoked; revoke the agent
 // (authorizeTextRoles false) -> agent_revoked and inbound mail refused; then restore both.
 import fs from "node:fs";
 import { createPublicClient, createWalletClient, http, namehash, encodeFunctionData, type Hex } from "viem";
@@ -17,9 +17,9 @@ const call = async (name: string, args: unknown = {}) => ((await (await fetch(BA
 const tx = async (label: string, fn: string, args: unknown[]) => { const h = await wallet.writeContract({ address: resolver, abi: resolverAbi, functionName: fn, args } as any); await pub.waitForTransactionReceipt({ hash: h }); console.log(`✓ ${label} ${h}`); await new Promise((r) => setTimeout(r, 14000)); };
 const scopes = "identity:read,inbox:read,inbox:send";
 console.log("baseline:", (await call("identity_whoami"))?.name ?? "fail");
-await tx("revoke app", "setText", [namehash(connection), "limen-scopes", ""]);
+await tx("revoke app", "setText", [namehash(connection), "agentflare-scopes", ""]);
 console.log("after app revoke:", await call("identity_whoami"));
-await tx("restore app", "setText", [namehash(connection), "limen-scopes", scopes]);
+await tx("restore app", "setText", [namehash(connection), "agentflare-scopes", scopes]);
 console.log("after app restore:", (await call("identity_whoami"))?.name ?? "fail");
 await tx("revoke agent", "authorizeTextRoles", [dnsEncode(agent), "agent-status", agentKey, false]);
 console.log("after agent revoke:", await call("identity_whoami"));

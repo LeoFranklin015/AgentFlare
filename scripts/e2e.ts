@@ -17,7 +17,7 @@ const rpc = async (method: string, params: unknown = {}) => j(await fetch(BASE +
 const call = async (name: string, args: unknown = {}) => { const r: any = await rpc("tools/call", { name, arguments: args }); return r.result?.structuredContent ?? r; };
 
 console.log("unauth /mcp:", (await fetch(BASE + "/mcp", { method: "POST" })).status);
-const reg = await post("/register", { client_name: "Limen E2E", redirect_uris: ["http://localhost:9999/cb"] });
+const reg = await post("/register", { client_name: "Agentflare E2E", redirect_uris: ["http://localhost:9999/cb"] });
 const verifier = b64u(crypto.randomBytes(32)), challenge = b64u(crypto.createHash("sha256").update(verifier).digest());
 const html = await (await fetch(`${BASE}/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent("http://localhost:9999/cb")}&code_challenge=${challenge}&code_challenge_method=S256&state=xyz`)).text();
 const id = /const id="([^"]+)"/.exec(html)![1];
