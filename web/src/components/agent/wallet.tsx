@@ -1,4 +1,5 @@
 "use client";
+import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Empty, KeyValues } from "@/components/shared/bits";
@@ -78,6 +79,18 @@ function Connected({ agent: a, onChange }: Props) {
           </div>
         </CardHeader>
         <CardContent>
+          <div className="mb-4 overflow-hidden rounded-lg border">
+            <div className="flex justify-between border-b bg-muted px-4 py-2 text-xs font-semibold text-muted-foreground"><span>Policy</span><span>Limit</span></div>
+            {([
+              ["Spend native ETH", `${w.allowance_eth} ETH per ${w.period}`],
+              ["Remaining this period", `${w.remaining_eth} ETH`],
+              ["Valid until", w.permission_expires_at ? new Date(w.permission_expires_at).toLocaleDateString() : "—"],
+            ] as const).map(([k, v]) => (
+              <div key={k} className="flex items-center gap-3 border-b border-border-soft px-4 py-2.5 text-sm last:border-b-0">
+                <ShieldCheck className="size-4 text-muted-foreground" /><span className="flex-1 font-medium">{k}</span><span className="text-muted-foreground tabular-nums">{v}</span>
+              </div>
+            ))}
+          </div>
           <KeyValues rows={[
             ["Account", w.account, w.account], ["Chain", w.chain], ["Allowance", `${w.allowance_eth} ETH per ${w.period}`],
             ["Spent this period", `${w.spent_this_period_eth} ETH`], ["Remaining", `${w.remaining_eth} ETH`], ["Account balance", `${w.account_balance_eth} ETH`],

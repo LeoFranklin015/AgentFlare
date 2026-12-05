@@ -5,6 +5,7 @@ import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Verdict } from "@/components/shared/bits";
 import { errorText } from "@/lib/format";
 import { connectInjected, sendInjected } from "@/lib/injected";
 import { connect, jaw, SEPOLIA, sendCallsAndWait } from "@/lib/jaw";
@@ -53,7 +54,7 @@ export default function ConnectPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/40 p-6">
+    <main className="flex min-h-screen items-center justify-center bg-background p-6">
       <Card className="w-full max-w-md">
         <CardHeader>
           <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground"><Logo size={20} />Agentflare</div>
@@ -61,17 +62,22 @@ export default function ConnectPage() {
           <CardDescription>Approving writes these permissions to ENS at <code className="rounded bg-muted px-1">{connection}</code>. Revoke them any time from the console.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <div className="grid gap-2">
-            {all.map((s) => (
-              <label key={s} className="flex items-center gap-2 text-sm">
-                <Checkbox checked={scopes.includes(s)} onCheckedChange={(c) => setScopes(c ? [...scopes, s] : scopes.filter((x) => x !== s))} />
-                <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{s}</code>
-              </label>
-            ))}
+          <div className="overflow-hidden rounded-lg border">
+            <div className="flex justify-between border-b bg-muted px-4 py-2 text-xs font-semibold text-muted-foreground"><span>Permission</span><span>Access</span></div>
+            {all.map((s) => {
+              const [resource, access = "use"] = s.split(":");
+              return (
+                <label key={s} className="flex cursor-pointer items-center gap-3 border-b border-border-soft px-4 py-2.5 last:border-b-0 hover:bg-[#fafafa]">
+                  <Checkbox checked={scopes.includes(s)} onCheckedChange={(c) => setScopes(c ? [...scopes, s] : scopes.filter((x) => x !== s))} />
+                  <span className="flex-1 text-sm font-medium capitalize">{resource}</span>
+                  <Verdict ok={access === "read" ? undefined : true}>{access[0].toUpperCase() + access.slice(1)}</Verdict>
+                </label>
+              );
+            })}
           </div>
           <Button disabled={busy || !scopes.length || !id} onClick={() => authorize("jaw")}>Approve with passkey</Button>
           <Button variant="link" size="sm" disabled={busy || !scopes.length || !id} onClick={() => authorize("browser")}>Use a browser wallet instead</Button>
-          {status ? <p className={`text-sm break-all ${status.error ? "text-red-700" : "text-muted-foreground"}`}>{status.text}</p> : null}
+          {status ? <p className={`text-sm break-all ${status.error ? "text-destructive" : "text-muted-foreground"}`}>{status.text}</p> : null}
         </CardContent>
       </Card>
     </main>
