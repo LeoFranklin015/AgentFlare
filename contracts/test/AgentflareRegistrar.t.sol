@@ -18,13 +18,14 @@ contract AgentflareRegistrarTest is Test {
     uint256 keyPk = 0xA11CE;
     address agentKey;
     address guardian = address(0x9A4D);
+    address sponsor = address(0x5905);
 
     function setUp() public {
         vm.createSelectFork(vm.envString("SEPOLIA_RPC_URL"));
         registry = IPermissionedRegistry(vm.envAddress("PARENT_REGISTRY"));
         owner = vm.envAddress("PARENT_OWNER");
         agentKey = vm.addr(keyPk);
-        reg = new AgentflareRegistrar(registry, IVerifiableFactory(vm.envAddress("FACTORY")), vm.envAddress("RESOLVER_IMPL"), hex"0a6167656e74666c6172650365746800", 90 days, 3);
+        reg = new AgentflareRegistrar(registry, IVerifiableFactory(vm.envAddress("FACTORY")), vm.envAddress("RESOLVER_IMPL"), hex"0a6167656e74666c6172650365746800", 90 days, 3, sponsor);
         vm.prank(owner);
         IEAC(address(registry)).grantRootRoles((1 << 0) | (1 << 16), address(reg));
     }
@@ -119,5 +120,32 @@ contract AgentflareRegistrarTest is Test {
         vm.expectRevert(AgentflareRegistrar.BadLease.selector);
         vm.prank(owner);
         reg.createAgent(p);
+    }
+
+    function test_createAgentFor_sponsorOnly() public {
+        string memory label = string.concat("s", vm.toString(block.timestamp));
+        AgentflareRegistrar.CreateParams memory p = _params(label, 7 days);
+        vm.expectRevert(AgentflareRegistrar.NotSponsor.selector);
+        vm.prank(owner);
+        reg.createAgentFor(owner, p);
+        address user = address(0xBEEF);
+        vm.prank(sponsor);
+        address resolver = reg.createAgentFor(user, p);
+        (address o, address r,,, bool live) = reg.status(label);
+        assertEq(o, user);
+        assertEq(r, resolver);
+        assertTrue(live);
+        assertEq(reg.agentCount(user), 1);
+        assertEq(reg.agentCount(sponsor), 0);
+        assertEq(registry.findOwner(label), user);
+        assertTrue(IEAC(resolver).hasRootRoles(1 << 4, user));
+        assertFalse(IEAC(resolver).hasRootRoles(1 << 4, sponsor));
+        vm.expectRevert(AgentflareRegistrar.NotOwner.selector);
+        vm.prank(sponsor);
+        reg.switchOn(label);
+        vm.prank(user);
+        reg.switchOff(label);
+        (,,,, live) = reg.status(label);
+        assertFalse(live);
     }
 }

@@ -2,16 +2,30 @@ import { type Abi, type Address, type Hex, type PublicClient, encodeFunctionData
 import cfg from "./gen/agentflare.sepolia.json";
 import type { Tx } from "./create";
 
-type Reg = { address: Address; abi: Abi; maxLease: number; maxAgentsPerOwner: number; deployBlock: number };
+type Reg = { address: Address; abi: Abi; maxLease: number; maxAgentsPerOwner: number; deployBlock: number; sponsor?: Address };
 /** The AgentflareRegistrar deployed for `parent`, if any (from the deploy script's output; nothing hard-coded). */
 export function registrarFor(parent: string): Reg | null {
   const r = (cfg.registrars as Record<string, any>)[parent];
-  return r ? { address: getAddress(r.address), abi: cfg.abi as Abi, maxLease: r.maxLease, maxAgentsPerOwner: r.maxAgentsPerOwner, deployBlock: r.deployBlock } : null;
+  return r ? { address: getAddress(r.address), abi: cfg.abi as Abi, maxLease: r.maxLease, maxAgentsPerOwner: r.maxAgentsPerOwner, deployBlock: r.deployBlock, sponsor: r.sponsor && !/^0x0{40}$/i.test(r.sponsor) ? getAddress(r.sponsor) : undefined } : null;
 }
+/** The registrar managing `label`.`parent`: the current one, or an earlier one that created it. */
+export async function registrarOf(pc: PublicClient, parent: string, label: string): Promise<Reg | null> {
+  const cur = registrarFor(parent);
+  if (!cur) return null;
+  const legacy = (((cfg as any).legacy ?? {})[parent] ?? []) as any[];
+  for (const r of [cur, ...legacy.map((l) => ({ ...cur, address: getAddress(l.address), maxLease: l.maxLease, maxAgentsPerOwner: l.maxAgentsPerOwner, deployBlock: l.deployBlock, sponsor: undefined }))]) {
+    const [owner] = (await pc.readContract({ address: r.address, abi: r.abi, functionName: "status", args: [label] }).catch(() => [ZERO])) as [Address];
+    if (owner !== ZERO) return r;
+  }
+  return cur;
+}
+const ZERO = "0x0000000000000000000000000000000000000000";
 export const splitName = (name: string) => { const i = name.indexOf("."); return { label: name.slice(0, i), parent: name.slice(i + 1) }; };
 
 /** One `createAgent` transaction; simulated from the owner so policy reverts (lease, cap, consent, taken) surface before signing. */
-export async function buildRegistrarCreateTx(pc: PublicClient, reg: Reg, p: { owner: Address; label: string; parent: string; agentKey: Address; mcpUrl: string; email: string; context: string; lease: number; consent: { expiresAt: bigint; signature: Hex } }) {
+type CreateInput = { owner: Address; label: string; parent: string; agentKey: Address; mcpUrl: string; email: string; context: string; lease: number; consent: { expiresAt: bigint; signature: Hex } };
+export const registrarCreateParams = (p: CreateInput) => ({ label: p.label, agentKey: p.agentKey, keys: ["agent-context", "agent-endpoint[mcp]", "email"], values: [p.context, p.mcpUrl, p.email], lease: BigInt(p.lease), consentExpiresAt: p.consent.expiresAt, consentSig: p.consent.signature });
+export async function buildRegistrarCreateTx(pc: PublicClient, reg: Reg, p: CreateInput) {
   const params = { label: p.label, agentKey: p.agentKey, keys: ["agent-context", "agent-endpoint[mcp]", "email"], values: [p.context, p.mcpUrl, p.email], lease: BigInt(p.lease), consentExpiresAt: p.consent.expiresAt, consentSig: p.consent.signature };
   await pc.simulateContract({ address: reg.address, abi: reg.abi, functionName: "createAgent", args: [params], account: p.owner } as any);
   const tx: Tx = { label: `Create ${p.label}.${p.parent} via AgentflareRegistrar (resolver, records, ENSIP-28 proof, soulbound name, ${Math.round(p.lease / 86400)}-day lease, switched on)`, to: reg.address, data: encodeFunctionData({ abi: reg.abi, functionName: "createAgent", args: [params] }) };

@@ -1,9 +1,10 @@
-import { encodeFunctionData, namehash } from "viem";
+import { createWalletClient, encodeFunctionData, http, namehash } from "viem";
+import { sepolia } from "viem/chains";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs, grantStatusRole, revokeStatusRole } from "../../../packages/ens/create";
 import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
 import { LEGACY_SCOPES_KEY, SCOPES_KEY, contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
-import { buildRegistrarCreateTx, readLease, registrarCall, registrarFor, splitName } from "../../../packages/ens/registrar";
+import { buildRegistrarCreateTx, readLease, registrarCall, registrarCreateParams, registrarFor, registrarOf, splitName } from "../../../packages/ens/registrar";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
@@ -30,7 +31,7 @@ async function agentView(env: Env, a: AgentRow) {
     verifyAccounts(client(env), a.name, CHAIN, env.UNIVERSAL_RESOLVER).catch(() => []),
     walletStatus(env, a).catch(() => null),
   ]);
-  const { label, parent } = splitName(a.name), reg = registrarFor(parent);
+  const { label, parent } = splitName(a.name), reg = await registrarOf(client(env), parent, label);
   const lease = reg ? await readLease(client(env), reg, label).catch(() => null) : null;
   const connections = await Promise.all(conns.results.map(async (c) => {
     const v = await gate(env, a, c.connection_name);
@@ -224,6 +225,27 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       return json({ name, resolver: r.resolver, agent_key: agentKey, txs: r.txs.map((t) => ({ ...t, from: addr })) });
     } catch (e: any) { return json({ error: `could not build transactions: ${e.shortMessage ?? e.message}` }, 400); }
   }
+  // Free first name: the sponsor pays gas and the registrar creates the agent for the signed-in account.
+  if (path === "/api/agents/claim" && req.method === "POST") {
+    const parent = "agentflare.eth", reg = registrarFor(parent), pc = client(env);
+    if (!reg?.sponsor || !env.SPONSOR_KEY) return json({ error: "Free names are not available right now" }, 503);
+    const label = String(((await req.json().catch(() => ({}))) as any).label ?? "").toLowerCase().trim();
+    if (!isValidLabel(label)) return json({ error: "Use lowercase letters, numbers and single hyphens" }, 400);
+    const name = `${label}.${parent}`, host = nameToHost(name, env.LIMEN_DOMAIN), local = nameToEmailLocal(name);
+    if (Number(await pc.readContract({ address: reg.address, abi: reg.abi, functionName: "agentCount", args: [addr] } as any)) > 0)
+      return json({ error: "You already have your free name. Create more agents from agentflare.eth." }, 409);
+    if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is taken` }, 409);
+    const pk = await agentKeyFor(env, name, addr), agentKey = privateKeyToAccount(pk).address;
+    const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
+    const params = registrarCreateParams({ owner: addr as `0x${string}`, label, parent, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: `Agent ${name} on Agentflare`, lease: 90 * DAY, consent: { expiresAt, signature } });
+    const sponsor = privateKeyToAccount(env.SPONSOR_KEY as `0x${string}`), call = { address: reg.address, abi: reg.abi, functionName: "createAgentFor", args: [addr, params], account: sponsor } as any;
+    try {
+      const gas = await pc.estimateContractGas(call);
+      await env.DB.prepare("INSERT OR REPLACE INTO agents_pending (name, owner_address, agent_key_address, agent_key_enc, resolver_address, created_at) VALUES (?,?,?,?,?,?)").bind(name, addr, agentKey, await encryptKey(env, pk), reg.address, now()).run();
+      const hash = await createWalletClient({ account: sponsor, chain: sepolia, transport: http(env.SEPOLIA_RPC_URL) }).writeContract({ ...call, gas: (gas * 13n) / 10n });
+      return json({ name, tx: hash });
+    } catch (e: any) { return json({ error: `could not claim ${name}: ${e.shortMessage ?? e.message}` }, 400); }
+  }
   if (path === "/api/agents/confirm" && req.method === "POST") {
     const { name } = (await req.json().catch(() => ({}))) as any;
     const p = await env.DB.prepare("SELECT * FROM agents_pending WHERE name = ? AND owner_address = ?").bind(String(name ?? ""), addr).first<any>();
@@ -321,7 +343,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const b = (await req.json().catch(() => ({}))) as any;
     const conn = String(b.connection ?? "");
     let data: `0x${string}`, to = a.resolver_address;
-    const sp = splitName(a.name), reg = registrarFor(sp.parent), lease = reg ? await readLease(client(env), reg, sp.label).catch(() => null) : null;
+    const sp = splitName(a.name), reg = await registrarOf(client(env), sp.parent, sp.label), lease = reg ? await readLease(client(env), reg, sp.label).catch(() => null) : null;
     if (reg && lease?.managed) {
       to = reg.address;
       if (b.action === "revoke_agent" || b.action === "restore_agent") return json({ tx: { from: addr, to, data: registrarCall(reg, b.action === "revoke_agent" ? "switchOff" : "switchOn", [sp.label]) } });

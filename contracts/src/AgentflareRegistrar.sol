@@ -16,6 +16,8 @@ import {Grant, IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory}
 ///        off-chain action (a dead-man's switch). Only the owner renews, never beyond `maxLease` from now.
 ///      - Guardians appointed by the owner can only pull the brake (revoke the liveness role). Only the owner
 ///        can switch an agent back on. The registrar keeps only ROLE_SET_TEXT_ADMIN on the agent's resolver.
+///      - An optional sponsor may pay gas to create an agent on an owner's behalf. The owner receives exactly what
+///        `createAgent` would give it; the sponsor receives no role on the name, its resolver or its lease.
 contract AgentflareRegistrar {
     /// @dev Role bits from contracts-v2 RegistryRolesLib / PermissionedResolverLib.
     uint256 internal constant REG_ROLE_REGISTRAR = 1 << 0;
@@ -40,6 +42,8 @@ contract AgentflareRegistrar {
     bytes public PARENT_DNS;
     uint64 public immutable MAX_LEASE;
     uint32 public immutable MAX_AGENTS_PER_OWNER;
+    /// @notice Account allowed to call `createAgentFor`; zero disables sponsored creation.
+    address public immutable SPONSOR;
 
     struct Agent {
         address owner;
@@ -63,6 +67,7 @@ contract AgentflareRegistrar {
     error BadConsent();
     error Taken();
     error Expired();
+    error NotSponsor();
 
     /// @param registry The parent's UserRegistry (stock ENSv2 PermissionedRegistry).
     /// @param factory The ENSv2 VerifiableFactory.
@@ -70,13 +75,15 @@ contract AgentflareRegistrar {
     /// @param parentDns DNS-encoded parent name.
     /// @param maxLease Longest lease, in seconds, from the time of creation or renewal.
     /// @param maxAgentsPerOwner Cap on live and lapsed agents per owner; 0 for no cap.
-    constructor(IPermissionedRegistry registry, IVerifiableFactory factory, address resolverImpl, bytes memory parentDns, uint64 maxLease, uint32 maxAgentsPerOwner) {
+    /// @param sponsor Account allowed to create agents on an owner's behalf; zero for none.
+    constructor(IPermissionedRegistry registry, IVerifiableFactory factory, address resolverImpl, bytes memory parentDns, uint64 maxLease, uint32 maxAgentsPerOwner, address sponsor) {
         REGISTRY = registry;
         FACTORY = factory;
         RESOLVER_IMPL = resolverImpl;
         PARENT_DNS = parentDns;
         MAX_LEASE = maxLease;
         MAX_AGENTS_PER_OWNER = maxAgentsPerOwner;
+        SPONSOR = sponsor;
     }
 
     /// @notice Parameters for `createAgent`.
@@ -100,20 +107,32 @@ contract AgentflareRegistrar {
     /// @notice Creates `label`.<parent> for the caller in one transaction.
     /// @return resolver The agent's new PermissionedResolver.
     function createAgent(CreateParams calldata p) external returns (address resolver) {
+        return _create(msg.sender, p);
+    }
+
+    /// @notice Creates `label`.<parent> for `owner`, with the sponsor paying gas. Same policy and result as
+    ///         `createAgent` called by `owner`.
+    /// @param owner The agent owner; receives the name and every owner role on its resolver.
+    /// @return resolver The agent's new PermissionedResolver.
+    function createAgentFor(address owner, CreateParams calldata p) external returns (address resolver) {
+        if (SPONSOR == address(0) || msg.sender != SPONSOR) revert NotSponsor();
+        return _create(owner, p);
+    }
+
+    function _create(address owner, CreateParams calldata p) private returns (address resolver) {
         if (p.lease == 0 || p.lease > MAX_LEASE) revert BadLease();
-        if (MAX_AGENTS_PER_OWNER != 0 && agentCount[msg.sender] >= MAX_AGENTS_PER_OWNER) revert TooManyAgents();
+        if (MAX_AGENTS_PER_OWNER != 0 && agentCount[owner] >= MAX_AGENTS_PER_OWNER) revert TooManyAgents();
         uint256 id = uint256(keccak256(bytes(p.label)));
         address prev = agents[id].owner;
-        if (prev != address(0) && prev != msg.sender && REGISTRY.getExpiry(id) > block.timestamp) revert Taken();
+        if (prev != address(0) && prev != owner && REGISTRY.getExpiry(id) > block.timestamp) revert Taken();
         bytes memory dns = dnsName(p.label);
-        bytes32 node = namehash(dns);
-        _checkConsent(node, p);
-        resolver = _deployResolver(node, dns, p);
+        _checkConsent(namehash(dns), p);
+        resolver = _deployResolver(owner, dns, p);
         uint64 expiry = uint64(block.timestamp) + p.lease;
-        REGISTRY.register(p.label, msg.sender, address(0), resolver, 0, expiry);
-        if (prev != msg.sender) agentCount[msg.sender]++;
-        agents[id] = Agent(msg.sender, resolver, p.agentKey);
-        emit AgentCreated(p.label, msg.sender, p.agentKey, resolver, expiry);
+        REGISTRY.register(p.label, owner, address(0), resolver, 0, expiry);
+        if (prev != owner) agentCount[owner]++;
+        agents[id] = Agent(owner, resolver, p.agentKey);
+        emit AgentCreated(p.label, owner, p.agentKey, resolver, expiry);
     }
 
     function _checkConsent(bytes32 node, CreateParams calldata p) private view {
@@ -121,17 +140,17 @@ contract AgentflareRegistrar {
         if (recover(consentDigest(node, p.agentKey, p.consentExpiresAt), p.consentSig) != p.agentKey) revert BadConsent();
     }
 
-    function _deployResolver(bytes32 node, bytes memory dns, CreateParams calldata p) private returns (address resolver) {
+    function _deployResolver(address owner, bytes memory dns, CreateParams calldata p) private returns (address resolver) {
         Grant[] memory grants = new Grant[](1);
         grants[0] = Grant(address(this), RES_OWNER_ROLES);
         resolver = FACTORY.deployProxy(
             RESOLVER_IMPL,
-            uint256(keccak256(abi.encode(p.label, msg.sender, block.number))),
-            abi.encodeCall(IPermissionedResolver.initialize, (grants, _setters(node, dns, p)))
+            uint256(keccak256(abi.encode(p.label, owner, block.number))),
+            abi.encodeCall(IPermissionedResolver.initialize, (grants, _setters(dns, p)))
         );
         IPermissionedResolver r = IPermissionedResolver(resolver);
         r.grantSetterRoles(_statusSetter(dns), p.agentKey);
-        r.grantRootRoles(RES_OWNER_ROLES, msg.sender);
+        r.grantRootRoles(RES_OWNER_ROLES, owner);
         r.revokeRootRoles(RES_OWNER_ROLES & ~RES_ROLE_SET_TEXT_ADMIN, address(this));
     }
 
@@ -219,7 +238,7 @@ contract AgentflareRegistrar {
         if (agents[id].owner != msg.sender || REGISTRY.findOwner(label) != msg.sender) revert NotOwner();
     }
 
-    function _setters(bytes32 node, bytes memory dns, CreateParams calldata p) private view returns (bytes[] memory s) {
+    function _setters(bytes memory dns, CreateParams calldata p) private view returns (bytes[] memory s) {
         (address agentKey, string[] calldata keys, string[] calldata values) = (p.agentKey, p.keys, p.values);
         require(keys.length == values.length);
         string memory chain = _u(block.chainid);
@@ -233,7 +252,6 @@ contract AgentflareRegistrar {
             require(keccak256(bytes(keys[i])) != keccak256(bytes(STATUS_KEY)));
             s[i + 5] = abi.encodeCall(IPermissionedResolver.setText, (dns, keys[i], values[i]));
         }
-        node;
     }
 
     function recover(bytes32 digest, bytes calldata sig) public pure returns (address) {
