@@ -2,7 +2,7 @@
 import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-const B = "https://agentflare.leofranklin.me", RPC = "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const B = process.env.CONSOLE_URL ?? "https://agentflare.leofranklin.me", RPC = "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
 const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
 const pub = createPublicClient({ chain: sepolia, transport: http(RPC) }), wallet = createWalletClient({ chain: sepolia, transport: http(RPC), account: o });
 const req = async (m: string, p: string, b?: unknown, t?: string) => { const r = await fetch(B + p, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, ...(await r.json() as any) }; };

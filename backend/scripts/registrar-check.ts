@@ -3,7 +3,7 @@ import { createPublicClient, createWalletClient, http, parseEther, type Hex } fr
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { registrarFor, splitName } from "../src/ens/registrar";
-const B = "https://agentflare.leofranklin.me", RPC = process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const B = process.env.CONSOLE_URL ?? "https://agentflare.leofranklin.me", RPC = process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
 const NAME = process.env.NAME ?? "sentinel.agentflare.eth", { label, parent } = splitName(NAME), reg = registrarFor(parent)!;
 const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex), g = privateKeyToAccount(generatePrivateKey());
 const pub = createPublicClient({ chain: sepolia, transport: http(RPC) }), ow = createWalletClient({ chain: sepolia, transport: http(RPC), account: o }), gw = createWalletClient({ chain: sepolia, transport: http(RPC), account: g });
