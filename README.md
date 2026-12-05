@@ -80,6 +80,7 @@ FACTORY=<VerifiableFactory> RESOLVER_IMPL=<PermissionedResolverImpl> forge test
 | `claude.research.agentflare.eth` (data-only, same resolver) | `agentflare-scopes`, `agentflare-app` | One app's consent and scopes. Empty scopes = app revoked |
 | | `agentflare-wallet` text | The owner's JAW smart account the agent spends from (optional, set from the console) |
 | `hoodiehut.eth` | records + ENSIP-28 proof | Lets the agent verify the shop with `identity_verify` |
+| Imported `example.eth` (its subregistry) | root `ROLE_REGISTRAR` + `ROLE_RENEW`, no admin roles | Optional operator (e.g. the owner's JAW account) that can create and renew agent subnames; the owner keeps the name and can revoke |
 
 ## ENSIPs and standards
 
