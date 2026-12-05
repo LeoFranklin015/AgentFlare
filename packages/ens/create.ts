@@ -31,3 +31,17 @@ export async function buildCreateTxs(pc: PublicClient, p: { owner: Address; pare
   ];
   return { name, resolver, txs };
 }
+
+/** Remaining transactions for a half-created agent (resolver deployed and/or name registered). */
+export async function buildResumeTxs(pc: PublicClient, p: { owner: Address; parent: string; label: string; agentKey: Address; resolver: Address; registered: boolean; live: boolean }) {
+  const name = `${p.label}.${p.parent}`, txs: Tx[] = [];
+  if (!p.registered) {
+    const eth = contract("ETHRegistry"), userReg = contract("UserRegistryImpl"), parentLabel = p.parent.split(".")[0];
+    const sub = getAddress((await pc.readContract({ ...eth, functionName: "getSubregistry", args: [parentLabel] } as any)) as Address);
+    const expiry = (await pc.readContract({ ...eth, functionName: "findExpiry", args: [parentLabel] } as any).catch(() => 0n)) as bigint;
+    const exp = expiry > 0n ? expiry : BigInt(Math.floor(Date.now() / 1000) + 300 * 86400);
+    txs.push({ label: `Register ${name}`, to: sub, data: encodeFunctionData({ abi: userReg.abi, functionName: "register", args: [p.label, p.owner, zeroAddress, p.resolver, SUBNAME_ROLES, exp] }) });
+  }
+  if (!p.live) txs.push({ label: "Turn the agent on (grant agent-status role)", to: p.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: "authorizeTextRoles", args: [dnsEncode(name), "agent-status", p.agentKey, true] }) });
+  return txs;
+}

@@ -39,5 +39,6 @@ describe("otp extraction", () => {
   it("prefers hinted codes over years and order numbers", () => {
     expect(extractOtp("Receipt 2026", "Order 1234 shipped. Your one-time code: 778899")?.code).toBe("778899");
   });
+  it("ignores order IDs", () => expect(extractOtp("Order HH-E81RTM confirmed", "Thanks! Order HH-E81RTM: 1 x Limen Hoodie (size L).")).toBeNull());
   it("returns null when nothing looks like a code", () => expect(extractOtp("Hello", "No digits here")).toBeNull());
 });

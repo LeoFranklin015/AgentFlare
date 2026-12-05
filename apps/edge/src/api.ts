@@ -1,6 +1,6 @@
 import { encodeFunctionData, namehash, verifyMessage } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { buildCreateTxs } from "../../../packages/ens/create";
+import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
 import { dnsEncode, findOwner, readGate, resolveTexts, resolverAbi } from "../../../packages/ens/index";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
@@ -72,6 +72,16 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const pc = client(env);
     const parentOwner = await findOwner(pc, parent, env.UNIVERSAL_RESOLVER);
     if (parentOwner?.toLowerCase() !== addr) return json({ error: `${parent} is not owned by ${addr} in ENSv2` }, 403);
+    const pend = await env.DB.prepare("SELECT * FROM agents_pending WHERE name = ? AND owner_address = ?").bind(name, addr).first<any>();
+    if (pend) {
+      const g = await readGate(pc, { urOverride: env.UNIVERSAL_RESOLVER, agentName: name, resolver: pend.resolver_address, agentKey: pend.agent_key_address, block: await pc.getBlockNumber() });
+      const registered = g.resolverOnChain?.toLowerCase() === pend.resolver_address.toLowerCase();
+      const deployed = ((await pc.getCode({ address: pend.resolver_address })) ?? "0x").length > 2;
+      if (registered || deployed) {
+        const txs = await buildResumeTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey: pend.agent_key_address, resolver: pend.resolver_address, registered, live: g.agentKeyLive });
+        return json({ name, resolver: pend.resolver_address, agent_key: pend.agent_key_address, resume: true, txs: txs.map((t) => ({ ...t, from: addr })) });
+      }
+    }
     if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
     const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
     try {

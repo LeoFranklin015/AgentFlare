@@ -6,6 +6,7 @@ export function extractOtp(subject: string, text: string): { code: string; confi
   const re = /\b([0-9]{4,8}|(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8})\b/g;
   for (const m of hay.matchAll(re)) {
     const code = m[1]; const i = m.index ?? 0;
+    if (/[-\/#]/.test(hay[i - 1] ?? "") || /[-\/]/.test(hay[i + code.length] ?? "")) continue; // part of an ID like HH-E81RTM
     const near = hay.slice(Math.max(0, i - 80), i + code.length + 40);
     if (/^(19|20)\d{2}$/.test(code) && !HINT.test(near)) continue; // years
     let c = HINT.test(near) ? 0.9 : 0.4;
