@@ -88,7 +88,10 @@ const liveSt=(l)=>l?ok('Live'):bad('Off');
 let S={token:sessionStorage.getItem('agentflare.token'),address:sessionStorage.getItem('agentflare.addr'),zones:[],zone:null,agent:null,agents:[],tab:'overview',evf:'all'};
 const toast=(m,ms=4000)=>{const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);if(ms)t._h=setTimeout(()=>t.style.display='none',ms)};
 async function call(path,opt={}){const r=await fetch(path,{...opt,headers:{'content-type':'application/json',...(S.token?{authorization:'Bearer '+S.token}:{})}});const j=await r.json();if(r.status===401){signOut();throw new Error('Session expired, sign in again')}if(!r.ok)throw new Error(j.error||'request failed');return j}
-function signOut(){if(AK)AK.then(m=>m.disconnect&&m.disconnect()).catch(()=>{});W=null;sessionStorage.clear();S.token=S.address=null;render()}
+function signOut(){const t=S.token;if(t)fetch('/api/session/logout',{method:'POST',headers:{authorization:'Bearer '+t}}).catch(()=>{});if(AK)AK.then(m=>m.disconnect&&m.disconnect()).catch(()=>{});
+if(JAWP){try{(JAWP.disconnect?JAWP.disconnect():JAWP.request({method:'wallet_disconnect'})).catch?.(()=>{})}catch(e){}}JAWP=null;W=null;
+// The JAW SDK keeps the connected account in localStorage; session keys are dropped so this browser holds no owner permission after logout.
+for(const k of Object.keys(localStorage))if(k.startsWith('jaw:')||k.startsWith('jawsdk')||k.startsWith('agentflare.jawsess.'))localStorage.removeItem(k);sessionStorage.clear();S.token=S.address=null;location.hash='#/';render()}
 const JAW_KEY='__JAW_API_KEY__'.startsWith('__')?'':'__JAW_API_KEY__';
 const ANYW=new URLSearchParams(location.search).get('wallet')==='any',isJaw=()=>sessionStorage.getItem('agentflare.wallet')==='jaw';
 const REOWN_ID='__REOWN_PROJECT_ID__'.startsWith('__')?'':'__REOWN_PROJECT_ID__';

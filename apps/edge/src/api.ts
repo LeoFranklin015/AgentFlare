@@ -198,6 +198,11 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     await env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, token), "session", p.address, "", "", now() + SESSION_TTL).run();
     return json({ token, address: p.address, expires_in: SESSION_TTL });
   }
+  if (path === "/api/session/logout" && req.method === "POST") {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
+    if (m) await env.DB.prepare("DELETE FROM tokens WHERE token_hash = ? AND kind = 'session'").bind(await hashToken(env, m[1])).run();
+    return json({ ok: true });
+  }
   const addr = await session(req, env);
   if (!addr) return json({ error: "sign in required" }, 401);
   if (path === "/api/jaw/scope" && req.method === "GET") return json(sessionScope());
