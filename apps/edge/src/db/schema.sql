@@ -8,3 +8,4 @@ CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, agent_name TEXT NOT NU
 CREATE INDEX IF NOT EXISTS messages_agent ON messages(agent_name, received_at DESC);
 CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, agent_name TEXT, connection_name TEXT, kind TEXT NOT NULL, tool TEXT, verdict TEXT NOT NULL, reason TEXT);
 CREATE INDEX IF NOT EXISTS logs_agent ON logs(agent_name, ts DESC);
+CREATE TABLE IF NOT EXISTS agents_pending (name TEXT PRIMARY KEY, owner_address TEXT NOT NULL, agent_key_address TEXT NOT NULL, agent_key_enc TEXT NOT NULL, resolver_address TEXT NOT NULL, created_at INTEGER NOT NULL);

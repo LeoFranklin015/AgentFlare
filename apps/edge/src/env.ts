@@ -15,3 +15,10 @@ export const getAgent = (env: Env, name: string) => env.DB.prepare("SELECT * FRO
 export const log = (env: Env, r: { agent_name?: string; connection_name?: string; kind: string; tool?: string; verdict: "ok" | "refused"; reason?: string }) =>
   env.DB.prepare("INSERT INTO logs (ts, agent_name, connection_name, kind, tool, verdict, reason) VALUES (?,?,?,?,?,?,?)")
     .bind(now(), r.agent_name ?? null, r.connection_name ?? null, r.kind, r.tool ?? null, r.verdict, r.reason ?? null).run();
+export async function encryptKey(env: Env, plaintext: string) {
+  const key = await crypto.subtle.importKey("raw", Uint8Array.from(atob(env.AGENT_KEY_ENC_KEY), (c) => c.charCodeAt(0)), "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plaintext)));
+  const all = new Uint8Array(iv.length + ct.length); all.set(iv); all.set(ct, iv.length);
+  return btoa(String.fromCharCode(...all));
+}

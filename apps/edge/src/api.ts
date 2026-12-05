@@ -1,8 +1,10 @@
 import { encodeFunctionData, namehash, verifyMessage } from "viem";
-import { dnsEncode, resolveTexts, resolverAbi } from "../../../packages/ens/index";
-import { nameToEmailLocal } from "../../../packages/ens/names";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { buildCreateTxs } from "../../../packages/ens/create";
+import { dnsEncode, findOwner, readGate, resolveTexts, resolverAbi } from "../../../packages/ens/index";
+import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
-import { type AgentRow, type Env, getAgent, hashToken, json, now, randomToken } from "./env";
+import { type AgentRow, type Env, encryptKey, getAgent, hashToken, json, now, randomToken } from "./env";
 import { client, gate } from "./gate";
 
 const SESSION_TTL = 12 * 3600;
@@ -59,6 +61,37 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const r = await env.DB.prepare("SELECT name, hostname, created_at FROM agents WHERE lower(owner_address) = ? ORDER BY created_at DESC").bind(addr).all<any>();
     const agents = await Promise.all(r.results.map(async (x) => { const a = (await getAgent(env, x.name))!; const v = await gate(env, a); const n = await env.DB.prepare("SELECT COUNT(*) n FROM connections WHERE agent_name = ?").bind(a.name).first<{ n: number }>(); return { name: a.name, live: v.ok, connections: n?.n ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp` }; }));
     return json({ address: addr, agents });
+  }
+  if (path === "/api/agents/prepare" && req.method === "POST") {
+    const b = (await req.json().catch(() => ({}))) as any;
+    const parent = String(b.parent ?? "").toLowerCase().trim(), label = String(b.label ?? "").toLowerCase().trim();
+    if (!isValidLabel(label)) return json({ error: "label: lowercase a-z, 0-9 and single hyphens" }, 400);
+    const name = `${label}.${parent}`;
+    let host: string, local: string;
+    try { host = nameToHost(name, env.LIMEN_DOMAIN); local = nameToEmailLocal(name); } catch (e: any) { return json({ error: e.message }, 400); }
+    const pc = client(env);
+    const parentOwner = await findOwner(pc, parent, env.UNIVERSAL_RESOLVER);
+    if (parentOwner?.toLowerCase() !== addr) return json({ error: `${parent} is not owned by ${addr} in ENSv2` }, 403);
+    if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
+    const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
+    try {
+      const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Limen agent ${name}`).slice(0, 280) });
+      await env.DB.prepare("INSERT OR REPLACE INTO agents_pending (name, owner_address, agent_key_address, agent_key_enc, resolver_address, created_at) VALUES (?,?,?,?,?,?)").bind(name, addr, agentKey, await encryptKey(env, pk), r.resolver, now()).run();
+      return json({ name, resolver: r.resolver, agent_key: agentKey, txs: r.txs.map((t) => ({ ...t, from: addr })) });
+    } catch (e: any) { return json({ error: `could not build transactions: ${e.shortMessage ?? e.message}` }, 400); }
+  }
+  if (path === "/api/agents/confirm" && req.method === "POST") {
+    const { name } = (await req.json().catch(() => ({}))) as any;
+    const p = await env.DB.prepare("SELECT * FROM agents_pending WHERE name = ? AND owner_address = ?").bind(String(name ?? ""), addr).first<any>();
+    if (!p) return json({ error: "nothing pending for that name" }, 404);
+    const pc = client(env);
+    const g = await readGate(pc, { urOverride: env.UNIVERSAL_RESOLVER, agentName: p.name, resolver: p.resolver_address, agentKey: p.agent_key_address, block: await pc.getBlockNumber() });
+    if (g.resolverOnChain?.toLowerCase() !== p.resolver_address.toLowerCase() || !g.agentKeyLive) return json({ error: "not visible on-chain yet", resolves: !!g.resolverOnChain, live: g.agentKeyLive }, 409);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO agents (name, hostname, email_local, agent_key_address, agent_key_enc, owner_address, resolver_address, created_at) VALUES (?,?,?,?,?,?,?,?)").bind(p.name, nameToHost(p.name, env.LIMEN_DOMAIN), nameToEmailLocal(p.name), p.agent_key_address, p.agent_key_enc, p.owner_address, p.resolver_address, now()),
+      env.DB.prepare("DELETE FROM agents_pending WHERE name = ?").bind(p.name),
+    ]);
+    return json({ name: p.name, mcp_url: `https://${nameToHost(p.name, env.LIMEN_DOMAIN)}/mcp`, email: `${nameToEmailLocal(p.name)}@${env.MAIL_DOMAIN}` });
   }
   const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx)?$/.exec(path);
   if (m) {
