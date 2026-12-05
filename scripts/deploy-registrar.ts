@@ -23,6 +23,6 @@ await pc.waitForTransactionReceipt({ hash: g });
 console.log("granted REGISTRAR|RENEW", g);
 const out = "packages/ens/gen/agentflare.sepolia.json", cur = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : { registrars: {} };
 cur.abi = art.abi.filter((x: any) => x.type !== "constructor");
-cur.registrars[PARENT] = { address: registrar, registry, maxLease: Number(MAX_LEASE), maxAgentsPerOwner: MAX_AGENTS, deployTx: hash };
+cur.registrars[PARENT] = { address: registrar, registry, maxLease: Number(MAX_LEASE), maxAgentsPerOwner: MAX_AGENTS, deployTx: hash, deployBlock: Number(rc.blockNumber) };
 fs.writeFileSync(out, JSON.stringify(cur));
 console.log("wrote", out);

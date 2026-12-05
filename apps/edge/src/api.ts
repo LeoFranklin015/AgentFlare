@@ -3,6 +3,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
 import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
 import { LEGACY_SCOPES_KEY, SCOPES_KEY, contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
+import { buildRegistrarCreateTx, readLease, registrarCall, registrarFor, splitName } from "../../../packages/ens/registrar";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
@@ -27,6 +28,8 @@ async function agentView(env: Env, a: AgentRow) {
     env.DB.prepare("SELECT COUNT(*) n FROM messages WHERE agent_name = ? AND direction = 'in' AND read_at IS NULL").bind(a.name).first<{ n: number }>(),
     verifyAccounts(client(env), a.name, CHAIN, env.UNIVERSAL_RESOLVER).catch(() => []),
   ]);
+  const { label, parent } = splitName(a.name), reg = registrarFor(parent);
+  const lease = reg ? await readLease(client(env), reg, label).catch(() => null) : null;
   const connections = await Promise.all(conns.results.map(async (c) => {
     const v = await gate(env, a, c.connection_name);
     return { ...c, scopes: v.ok ? v.scopes : [], status: v.ok ? "active" : v.error };
@@ -34,7 +37,7 @@ async function agentView(env: Env, a: AgentRow) {
   return {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,
     mcp_url: `https://${a.hostname}/mcp`, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`,
-    live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0, accounts,
+    live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0, accounts, lease: lease?.managed ? lease : null,
   };
 }
 
@@ -155,7 +158,18 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const name = `${label}.${parent}`;
     let host: string, local: string;
     try { host = nameToHost(name, env.LIMEN_DOMAIN); local = nameToEmailLocal(name); } catch (e: any) { return json({ error: e.message }, 400); }
-    const pc = client(env);
+    const pc = client(env), reg = registrarFor(parent);
+    if (reg) {
+      if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
+      const lease = Math.min(Math.max(1, Number(b.lease_days ?? 30)) * 86400, reg.maxLease);
+      const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
+      try {
+        const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
+        const tx = await buildRegistrarCreateTx(pc, reg, { owner: addr as `0x${string}`, label, parent, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Agentflare agent ${name}`).slice(0, 280), lease, consent: { expiresAt, signature } });
+        await env.DB.prepare("INSERT OR REPLACE INTO agents_pending (name, owner_address, agent_key_address, agent_key_enc, resolver_address, created_at) VALUES (?,?,?,?,?,?)").bind(name, addr, agentKey, await encryptKey(env, pk), reg.address, now()).run();
+        return json({ name, registrar: reg.address, agent_key: agentKey, txs: [{ ...tx, from: addr }] });
+      } catch (e: any) { return json({ error: `registrar refused: ${e.shortMessage ?? e.message}` }, 400); }
+    }
     const parentOwner = await findOwner(pc, parent, env.UNIVERSAL_RESOLVER);
     if (parentOwner?.toLowerCase() !== addr) return json({ error: `${parent} is not owned by ${addr} in ENSv2` }, 403);
     const pend = await env.DB.prepare("SELECT * FROM agents_pending WHERE name = ? AND owner_address = ?").bind(name, addr).first<any>();
@@ -181,7 +195,12 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const { name } = (await req.json().catch(() => ({}))) as any;
     const p = await env.DB.prepare("SELECT * FROM agents_pending WHERE name = ? AND owner_address = ?").bind(String(name ?? ""), addr).first<any>();
     if (!p) return json({ error: "nothing pending for that name" }, 404);
-    const pc = client(env);
+    const pc = client(env), sp = splitName(p.name), reg = registrarFor(sp.parent);
+    if (reg && p.resolver_address.toLowerCase() === reg.address.toLowerCase()) {
+      const l = await readLease(pc, reg, sp.label);
+      if (!l.managed || !l.resolver) return json({ error: "not visible on-chain yet" }, 409);
+      p.resolver_address = l.resolver;
+    }
     const g = await readGate(pc, { urOverride: env.UNIVERSAL_RESOLVER, agentName: p.name, resolver: p.resolver_address, agentKey: p.agent_key_address, block: await pc.getBlockNumber() });
     if (g.resolverOnChain?.toLowerCase() !== p.resolver_address.toLowerCase() || !g.agentKeyLive) return json({ error: "not visible on-chain yet", resolves: !!g.resolverOnChain, live: g.agentKeyLive }, 409);
     await env.DB.batch([
@@ -209,7 +228,8 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       await env.DB.prepare("DELETE FROM zones WHERE name = ? AND owner_address = ?").bind(zone.name, addr).run();
       return json({ ok: true });
     }
-    return json(await zoneView(env, addr, zone));
+    const reg = registrarFor(zone.name);
+    return json({ ...(await zoneView(env, addr, zone)), registrar: reg ? { address: reg.address, max_lease_days: Math.floor(reg.maxLease / 86400), max_agents: reg.maxAgentsPerOwner } : null });
   }
   const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx|\/messages(?:\/([A-Za-z0-9_-]+))?)?$/.exec(path);
   if (m) {
@@ -219,7 +239,18 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     if (m[2].startsWith("/messages")) return messages(req, env, a, m[3]);
     const b = (await req.json().catch(() => ({}))) as any;
     const conn = String(b.connection ?? "");
-    let data: `0x${string}`;
+    let data: `0x${string}`, to = a.resolver_address;
+    const sp = splitName(a.name), reg = registrarFor(sp.parent), lease = reg ? await readLease(client(env), reg, sp.label).catch(() => null) : null;
+    if (reg && lease?.managed) {
+      to = reg.address;
+      if (b.action === "revoke_agent" || b.action === "restore_agent") return json({ tx: { from: addr, to, data: registrarCall(reg, b.action === "revoke_agent" ? "switchOff" : "switchOn", [sp.label]) } });
+      if (b.action === "renew") return json({ tx: { from: addr, to, data: registrarCall(reg, "renew", [sp.label, BigInt(Math.max(1, Number(b.days ?? 30)) * 86400)]) } });
+      if (b.action === "set_guardian") {
+        if (!/^0x[0-9a-fA-F]{40}$/.test(String(b.guardian ?? ""))) return json({ error: "guardian must be an address" }, 400);
+        return json({ tx: { from: addr, to, data: registrarCall(reg, "setGuardian", [sp.label, b.guardian, b.enabled !== false]) } });
+      }
+      to = a.resolver_address;
+    }
     switch (b.action) {
       case "revoke_agent": case "restore_agent":
         data = encodeFunctionData({ abi: resolverAbi, functionName: "authorizeTextRoles", args: [dnsEncode(a.name), "agent-status", a.agent_key_address, b.action === "restore_agent"] }); break;
@@ -233,7 +264,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       }
       default: return json({ error: "unknown action" }, 400);
     }
-    return json({ tx: { from: addr, to: a.resolver_address, data } });
+    return json({ tx: { from: addr, to, data } });
   }
   return json({ error: "not_found" }, 404);
 }
