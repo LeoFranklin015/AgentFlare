@@ -8,5 +8,5 @@ const s = await post("/api/session/verify", { nonce: n.nonce, signature: await o
 const get = async (p: string) => (await fetch(B + p, { headers: { authorization: `Bearer ${s.token}` } })).json() as any;
 console.log("agents:", JSON.stringify((await get("/api/agents")).agents));
 const a = await get("/api/agents/research.agentflare.eth");
-console.log("live:", a.live, "records:", JSON.stringify(a.records), "\nconnections:", JSON.stringify(a.connections.map((c: any) => [c.connection_name, c.status, c.scopes.length])), "\nlogs:", a.logs.length, "msgs:", a.messages.length);
+console.log("live:", a.live, "records:", JSON.stringify(a.records), "\nconnections:", JSON.stringify(a.connections.map((c: any) => [c.connection_name, c.status, c.scopes.length])), "\nlogs:", a.logs.length, "unread:", a.unread);
 console.log("tx:", JSON.stringify(await post("/api/agents/research.agentflare.eth/tx", { action: "revoke_agent" }, s.token)).slice(0, 120));
