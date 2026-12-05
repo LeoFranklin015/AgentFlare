@@ -18,7 +18,7 @@ Agentflare sits in front of an AI agent the way Cloudflare sits in front of a do
 3. **Give it an inbox.** Cloudflare Email Routing delivers to the Worker; Resend sends. MCP tools read mail, wait for one-time codes and send mail to an address or an ENS name. Mail bodies are returned as untrusted external content.
 4. **Revoke one app** by clearing that connection's `agentflare-scopes` record. Its next call gets `app_revoked`; other apps keep working.
 5. **Revoke the whole agent** by removing the agent key's role on the `agent-status` record (owner, or a guardian). Every app gets `agent_revoked` and inbound mail is rejected with SMTP 550.
-6. **Give it a wallet (JAW).** The owner signs in to a [JAW](https://jaw.id) passkey smart account and grants the agent key (the key listed in ENS) a capped native-ETH allowance on JAW's Permissions Manager. `wallet_send` pays an address or ENS name from the owner's account; the allowance, period and expiry are enforced on-chain, and the edge refuses every payment when the agent is off, its lease lapsed, or the app lacks `wallet:spend` in ENS. The owner can revoke the JAW permission at any time. The JAW account can be published in the agent's `agentflare-wallet` record.
+6. **Give it a wallet (JAW).** The owner signs in to a [JAW](https://jaw.id) passkey smart account and grants the agent key (the key listed in ENS) a capped native-ETH allowance on JAW's Permissions Manager. Payments run on Base Sepolia, where JAW's bundler is reliable; JAW's Sepolia bundler rejected userOps with `AA26` during the build (the same account worked through Pimlico's public bundler). Identity, consent and the kill switch stay in ENS on Sepolia, and the edge checks them before every payment. `wallet_send` pays an address or ENS name from the owner's account; the allowance, period and expiry are enforced on-chain, and the edge refuses every payment when the agent is off, its lease lapsed, or the app lacks `wallet:spend` in ENS. The owner can revoke the JAW permission at any time. The JAW account can be published in the agent's `agentflare-wallet` record.
 7. **Let it lapse.** If the owner stops renewing the lease, the name expires, stops resolving, and the edge refuses it with no server action.
 
 ## Architecture
@@ -118,7 +118,7 @@ Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, 
 
 | Cut | Why / replacement |
 |---|---|
-| Gas for agent payments | The agent key pays a small amount of Sepolia ETH gas per payment (topped up from the owner's JAW account when granting). Next step: a JAW-compatible paymaster |
+| Gas for agent payments | The agent key pays a small amount of Base Sepolia ETH gas per payment (topped up from the owner's JAW account when granting). Next step: a JAW-compatible paymaster |
 | JAW CLI MCP (`jaw mcp`) | Runs on the owner's machine and opens keys.jaw.id for every account call, so it cannot run inside the edge. It is the owner-side companion; agents pay through Agentflare's `wallet_send` |
 | Chain watcher, Durable Object cache | Not needed: ENS is read on every call, cached per block |
 | Live-streamed logs | Plain table from D1 with refused calls highlighted |

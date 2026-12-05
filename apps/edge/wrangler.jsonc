@@ -14,6 +14,7 @@
     "CONSOLE_HOST": "agentflare.leofranklin.me",
     "LEGACY_CONSOLE_HOST": "limen.leofranklin.me",
     "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
+    "WALLET_RPC_URL": "https://sepolia.base.org",
     "UNIVERSAL_RESOLVER": ""
   },
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],

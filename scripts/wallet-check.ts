@@ -2,12 +2,14 @@
 import { Account } from "@jaw.id/core";
 import { createPublicClient, createWalletClient, http, parseEther, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { sepolia } from "viem/chains";
+import { baseSepolia, sepolia } from "viem/chains";
 import crypto from "node:crypto";
 const NAME = process.env.NAME ?? "research.agentflare.eth", BASE = `https://${NAME.replace(/\.eth$/, "").replace(".", "--")}.leofranklin.me`, CON = "https://agentflare.leofranklin.me";
 const RPC = "https://ethereum-sepolia-rpc.publicnode.com", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
 const owner = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
 const pub = createPublicClient({ chain: sepolia, transport: http(RPC) }), wallet = createWalletClient({ chain: sepolia, transport: http(RPC), account: owner });
+// Payments run on Base Sepolia; ENS (consent, kill switch) stays on Sepolia.
+const BRPC = "https://sepolia.base.org", bpub = createPublicClient({ chain: baseSepolia, transport: http(BRPC) }), bwallet = createWalletClient({ chain: baseSepolia, transport: http(BRPC), account: owner });
 const j = async (r: Response) => { const t = await r.text(); try { return JSON.parse(t); } catch { return t; } };
 let tok = "", token = "";
 const api = async (p: string, b?: unknown, method?: string) => j(await fetch(CON + p, { method: method ?? (b ? "POST" : "GET"), headers: { "content-type": "application/json", ...(tok ? { authorization: `Bearer ${tok}` } : {}) }, body: b ? JSON.stringify(b) : undefined }));
@@ -18,17 +20,19 @@ const sendOwnerTx = async (action: string) => { const { tx, error } = await api(
 
 const n = await api("/api/session/nonce", { address: owner.address });
 tok = (await api("/api/session/verify", { nonce: n.nonce, signature: await owner.signMessage({ message: n.message }) })).token;
+if (process.env.RESET) await api(`/api/agents/${NAME}/wallet`, undefined, "DELETE");
 const agent = await api(`/api/agents/${NAME}`);
 console.log("agent key", agent.agent_key, "wallet before", agent.wallet?.configured);
 
 if (!agent.wallet?.configured) {
-const jaw = await Account.fromLocalAccount({ chainId: 11155111, apiKey: process.env.JAW_API_KEY! }, owner);
+const jaw = await Account.fromLocalAccount({ chainId: baseSepolia.id, apiKey: process.env.JAW_API_KEY! }, owner);
+if ((await bpub.getBalance({ address: jaw.address })) < parseEther("0.01")) { const h = await bwallet.sendTransaction({ to: jaw.address, value: parseEther("0.02") }); await bpub.waitForTransactionReceipt({ hash: h }); console.log("funded JAW account on Base Sepolia", h); }
 const perm = await jaw.grantPermissions(Math.floor(Date.now() / 1000) + 7 * 86400, agent.agent_key, {
   calls: [{ target: "0x3232323232323232323232323232323232323232", selector: "0xe0e0e0e0" }],
   spends: [{ token: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", allowance: toHex(parseEther("0.005")), unit: "day", multiplier: 1 }],
 }, undefined, undefined, undefined, { note: `Agentflare: ${NAME} may spend up to 0.005 ETH a day` });
 console.log("JAW account", perm.account, "permission", perm.permissionId);
-if ((await pub.getBalance({ address: agent.agent_key })) < parseEther("0.001")) { const h = await wallet.sendTransaction({ to: agent.agent_key, value: parseEther("0.003") }); await pub.waitForTransactionReceipt({ hash: h }); console.log("gas top-up", h); }
+if ((await bpub.getBalance({ address: agent.agent_key })) < parseEther("0.001")) { const h = await bwallet.sendTransaction({ to: agent.agent_key, value: parseEther("0.003") }); await bpub.waitForTransactionReceipt({ hash: h }); console.log("gas top-up on Base Sepolia", h); }
 const r = await api(`/api/agents/${NAME}/wallet`, { account: perm.account, permission_id: perm.permissionId });
 if (r.error) throw new Error(r.error);
 console.log("registered wallet", r.wallet.account, r.wallet.allowance_eth, "ETH per", r.wallet.period);
