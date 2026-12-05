@@ -1,17 +1,16 @@
 import { Hono } from "hono";
 import { hostToName } from "./ens/names";
 import { type Env } from "./env";
-import { consoleHtml } from "./console";
 import { handleEmail } from "./mail/inbound";
 import { CORS, agentHost } from "./routes/agent-host";
 import { api } from "./routes/api";
 import { type AppEnv } from "./types";
 
-/** The owner console host: its API, and the console page for every other path. */
+/** The owner console host: its API, and the Next.js console (static export in `web/out`) for every other path. */
 const consoleHost = new Hono<AppEnv>()
   .options("*", () => new Response(null, { status: 204, headers: CORS }))
   .route("/", api)
-  .get("*", (c) => c.html(consoleHtml(c.env.REOWN_PROJECT_ID, c.env.JAW_API_KEY)));
+  .get("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

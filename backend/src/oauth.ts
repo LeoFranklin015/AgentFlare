@@ -6,7 +6,6 @@ import { SCOPES } from "./shared/index";
 import { type AgentRow, type Env, hashToken, json, now, randomToken, sha256b64u } from "./env";
 import { client } from "./gate";
 import { verifySignature } from "./wallet";
-import { consentPage } from "./consent";
 
 const ACCESS_TTL = 24 * 3600, REFRESH_TTL = 30 * 24 * 3600;
 const err = (error: string, desc: string, status = 400) => json({ error, error_description: desc }, status);
@@ -40,7 +39,8 @@ export async function authorize(req: Request, env: Env, agent: AgentRow) {
   await env.DB.prepare("INSERT INTO oauth_pending (id, agent_name, client_id, redirect_uri, code_challenge, state, scopes, expires_at) VALUES (?,?,?,?,?,?,?,?)")
     .bind(id, agent.name, c.client_id, redirect, q.get("code_challenge"), q.get("state"), SCOPES.join(","), now() + 900).run();
   const label = appLabel(c.client_name ?? "app");
-  return new Response(consentPage({ id, agent: agent.name, app: c.client_name ?? "app", connection: `${label}.${agent.name}`, scopes: [...SCOPES], host: u.host }), { headers: { "content-type": "text/html; charset=utf-8" } });
+  const consent = new URLSearchParams({ id, agent: agent.name, app: c.client_name ?? "app", connection: `${label}.${agent.name}`, scopes: SCOPES.join(",") });
+  return Response.redirect(`${u.origin}/connect/?${consent}`, 302);
 }
 
 /** Consent API used by the consent page: start (message) -> siwe (verify owner, unsigned tx) -> complete (tx hash -> code). */

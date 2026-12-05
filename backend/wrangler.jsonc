@@ -18,6 +18,6 @@
     "REOWN_PROJECT_ID": "927455d3657a683deaea3d28c025175e",
     "UNIVERSAL_RESOLVER": ""
   },
-  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "assets": { "directory": "../web/out", "binding": "ASSETS", "run_worker_first": true },
   "observability": { "enabled": true }
 }
