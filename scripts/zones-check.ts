@@ -1,0 +1,14 @@
+import { privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
+const B = "https://limen.leofranklin.me", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
+const req = async (m: string, p: string, b?: unknown, t?: string) => { const r = await fetch(B + p, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, ...(await r.json() as any) }; };
+const n = await req("POST", "/api/session/nonce", { address: o.address });
+const { token } = await req("POST", "/api/session/verify", { nonce: n.nonce, signature: await o.signMessage({ message: n.message }) });
+console.log("add limenlabs.eth:", JSON.stringify(await req("POST", "/api/zones", { name: "limenlabs.eth" }, token)));
+console.log("add vitalik.eth (not owned):", JSON.stringify(await req("POST", "/api/zones", { name: "agentflare-nope-123.eth" }, token)));
+console.log("zones:", JSON.stringify((await req("GET", "/api/zones", undefined, token)).zones));
+const z = await req("GET", "/api/zones/agentflare.eth", undefined, token);
+console.log("agentflare view:", z.status, "owned", z.owned, "sub", z.subregistry, "expiry", z.expiry, "agents", z.agents?.map((a: any) => a.name + ":" + a.live), "conns", z.connections?.length, "logs", z.logs?.length, "hourly", JSON.stringify(z.hourly), "tools", z.tools?.length, "mail", z.mail?.length);
+const l = await req("GET", "/api/zones/limenlabs.eth", undefined, token);
+console.log("limenlabs view:", l.status, "owned", l.owned, "sub", l.subregistry, "agents", l.agents?.length);

@@ -15,5 +15,6 @@
     "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
     "UNIVERSAL_RESOLVER": ""
   },
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "observability": { "enabled": true }
 }

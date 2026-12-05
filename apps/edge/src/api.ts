@@ -1,7 +1,7 @@
 import { encodeFunctionData, namehash, verifyMessage } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
-import { dnsEncode, findOwner, readGate, resolveTexts, resolverAbi } from "../../../packages/ens/index";
+import { contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
@@ -33,6 +33,59 @@ async function agentView(env: Env, a: AgentRow) {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,
     mcp_url: `https://${a.hostname}/mcp`, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`,
     live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0,
+  };
+}
+
+const parentOf = (name: string) => name.split(".").slice(1).join(".");
+const DAY = 86400;
+async function listZones(env: Env, addr: string) {
+  const [zs, ags, st] = await Promise.all([
+    env.DB.prepare("SELECT name, added_at FROM zones WHERE owner_address = ?").bind(addr).all<any>(),
+    env.DB.prepare("SELECT name, created_at FROM agents WHERE lower(owner_address) = ?").bind(addr).all<any>(),
+    env.DB.prepare("SELECT l.agent_name, SUM(l.verdict = 'ok') ok, SUM(l.verdict = 'refused') refused FROM logs l JOIN agents a ON a.name = l.agent_name WHERE lower(a.owner_address) = ? AND l.ts > ? GROUP BY l.agent_name").bind(addr, now() - DAY).all<any>(),
+  ]);
+  const map = new Map<string, { name: string; added_at: number; agents: number; requests: number; refused: number }>();
+  const get = (n: string, t: number) => map.get(n) ?? map.set(n, { name: n, added_at: t, agents: 0, requests: 0, refused: 0 }).get(n)!;
+  for (const x of zs.results) get(x.name, x.added_at);
+  for (const a of ags.results) { const zz = get(parentOf(a.name), a.created_at); zz.agents++; zz.added_at = Math.min(zz.added_at, a.created_at); }
+  for (const r of st.results) { const zz = map.get(parentOf(r.agent_name)); if (zz) { zz.requests += r.ok + r.refused; zz.refused += r.refused; } }
+  return [...map.values()].sort((a, b) => a.added_at - b.added_at);
+}
+async function zoneView(env: Env, addr: string, zone: { name: string; added_at: number }) {
+  const pc = client(env), like = `%.${zone.name}`, since = now() - DAY;
+  const owned = "SELECT name FROM agents WHERE lower(owner_address) = ?1 AND name LIKE ?2";
+  const [ags, logs, hourly, tools, mail, conns, owner] = await Promise.all([
+    env.DB.prepare(`SELECT name FROM agents WHERE lower(owner_address) = ?1 AND name LIKE ?2 ORDER BY created_at`).bind(addr, like).all<any>(),
+    env.DB.prepare(`SELECT ts, agent_name, connection_name, kind, tool, verdict, reason FROM logs WHERE agent_name IN (${owned}) ORDER BY id DESC LIMIT 200`).bind(addr, like).all<any>(),
+    env.DB.prepare(`SELECT (ts / 3600) * 3600 h, SUM(verdict = 'ok') ok, SUM(verdict = 'refused') refused FROM logs WHERE agent_name IN (${owned}) AND ts > ?3 GROUP BY h ORDER BY h`).bind(addr, like, since).all<any>(),
+    env.DB.prepare(`SELECT kind, COALESCE(tool, '') tool, SUM(verdict = 'ok') ok, SUM(verdict = 'refused') refused FROM logs WHERE agent_name IN (${owned}) AND ts > ?3 GROUP BY kind, tool ORDER BY ok + refused DESC`).bind(addr, like, since).all<any>(),
+    env.DB.prepare(`SELECT id, agent_name, direction, from_addr, from_name, to_addr, subject, otp_code, read_at, received_at FROM messages WHERE agent_name IN (${owned}) ORDER BY received_at DESC LIMIT 50`).bind(addr, like).all<any>(),
+    env.DB.prepare(`SELECT connection_name, agent_name, app, confirmed, created_at FROM connections WHERE agent_name IN (${owned}) ORDER BY created_at DESC`).bind(addr, like).all<any>(),
+    findOwner(pc, zone.name, env.UNIVERSAL_RESOLVER),
+  ]);
+  const agents = await Promise.all(ags.results.map(async (x) => {
+    const a = (await getAgent(env, x.name))!; const v = await gate(env, a);
+    const c = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM connections WHERE agent_name = ?1) n, (SELECT COUNT(*) FROM messages WHERE agent_name = ?1 AND direction = 'in' AND read_at IS NULL) u").bind(a.name).first<{ n: number; u: number }>();
+    return { name: a.name, live: v.ok, connections: c?.n ?? 0, unread: c?.u ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp`, hostname: a.hostname, resolver: a.resolver_address };
+  }));
+  const live = new Map(agents.map((a) => [a.name, a.live]));
+  const connections = await Promise.all(conns.results.map(async (c) => {
+    if (!live.get(c.agent_name)) return { ...c, scopes: [], status: "agent_revoked" };
+    const v = await gate(env, (await getAgent(env, c.agent_name))!, c.connection_name);
+    return { ...c, scopes: v.ok ? v.scopes : [], status: v.ok ? "active" : v.error };
+  }));
+  let subregistry: string | null = null, expiry = 0;
+  if (zone.name.split(".").length === 2) {
+    const eth = contract("ETHRegistry"), label = zone.name.split(".")[0];
+    [subregistry, expiry] = await Promise.all([
+      pc.readContract({ ...eth, functionName: "getSubregistry", args: [label] } as any).then(String).catch(() => null),
+      pc.readContract({ ...eth, functionName: "findExpiry", args: [label] } as any).then(Number).catch(() => 0),
+    ]);
+  }
+  return {
+    name: zone.name, added_at: zone.added_at, owner, owned: owner?.toLowerCase() === addr, subregistry, expiry,
+    universal_resolver: universalResolver(env.UNIVERSAL_RESOLVER).address, edge_domain: env.LIMEN_DOMAIN, mail_domain: env.MAIL_DOMAIN,
+    agents, connections, logs: logs.results, hourly: hourly.results, tools: tools.results, mail: mail.results,
   };
 }
 
@@ -133,6 +186,27 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       env.DB.prepare("DELETE FROM agents_pending WHERE name = ?").bind(p.name),
     ]);
     return json({ name: p.name, mcp_url: `https://${nameToHost(p.name, env.LIMEN_DOMAIN)}/mcp`, email: `${nameToEmailLocal(p.name)}@${env.MAIL_DOMAIN}` });
+  }
+  if (path === "/api/zones" && req.method === "GET") return json({ address: addr, zones: await listZones(env, addr) });
+  if (path === "/api/zones" && req.method === "POST") {
+    const name = String(((await req.json().catch(() => ({}))) as any).name ?? "").toLowerCase().trim();
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.eth$/.test(name)) return json({ error: "Enter an ENS name like example.eth" }, 400);
+    const owner = await findOwner(client(env), name, env.UNIVERSAL_RESOLVER);
+    if (!owner) return json({ error: `${name} is not registered in ENSv2 on Sepolia` }, 404);
+    if (owner.toLowerCase() !== addr) return json({ error: `${name} is owned by ${owner}, not your wallet` }, 403);
+    await env.DB.prepare("INSERT OR IGNORE INTO zones (name, owner_address, added_at) VALUES (?,?,?)").bind(name, addr, now()).run();
+    return json({ name });
+  }
+  const z = /^\/api\/zones\/([a-z0-9.-]+\.eth)$/.exec(path);
+  if (z) {
+    const zone = (await listZones(env, addr)).find((x) => x.name === z[1]);
+    if (!zone) return json({ error: "not_found" }, 404);
+    if (req.method === "DELETE") {
+      if (zone.agents) return json({ error: "This name still has agents" }, 409);
+      await env.DB.prepare("DELETE FROM zones WHERE name = ? AND owner_address = ?").bind(zone.name, addr).run();
+      return json({ ok: true });
+    }
+    return json(await zoneView(env, addr, zone));
   }
   const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx|\/messages(?:\/([A-Za-z0-9_-]+))?)?$/.exec(path);
   if (m) {

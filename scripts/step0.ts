@@ -15,7 +15,7 @@ const RPC = process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicn
 const PARENT = process.env.PARENT_LABEL ?? "agentflare";
 const AGENT = process.env.AGENT_LABEL ?? "research";
 const APP = process.env.APP_LABEL ?? "claude";
-const STATE = path.resolve(".secrets/step0.json");
+const STATE = path.resolve(process.env.STEP0_STATE ?? ".secrets/step0.json");
 
 const dep = (n: string) => {
   const j = JSON.parse(fs.readFileSync(path.join(DEP, `${n}.json`), "utf8"));
@@ -111,6 +111,7 @@ async function main() {
 
   const reg = { address: getAddress(userRegistry), abi: userRegistryImpl.abi };
   await step("parentLinked", () => send("UserRegistry.setParent", reg, "setParent", [ethRegistry.address, PARENT]));
+  if (process.env.PARENT_ONLY) { console.log(`${parentName} registered with UserRegistry ${userRegistry}`); return; }
 
   const agentResolver = await step("agentResolver", () => {
     const node = namehash(agentName);
