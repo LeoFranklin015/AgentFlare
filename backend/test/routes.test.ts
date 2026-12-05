@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-vi.mock("../src/console", () => ({ consoleHtml: () => "<!doctype html><title>Agentflare</title>" }));
 const { default: worker } = await import("../src/index");
 
 const stmt = { bind: () => stmt, first: async () => null, all: async () => ({ results: [] }), run: async () => ({}) };
@@ -8,12 +7,13 @@ const env = {
   DB: { prepare: () => stmt, batch: async () => [] },
   LIMEN_DOMAIN: "leofranklin.me", MAIL_DOMAIN: "agents.leofranklin.me", CONSOLE_HOST: "agentflare.leofranklin.me", LEGACY_CONSOLE_HOST: "limen.leofranklin.me",
   TOKEN_PEPPER: "pepper",
+  ASSETS: { fetch: async () => new Response("<!doctype html><title>Agentflare</title>", { headers: { "content-type": "text/html" } }) },
 } as any;
 const call = (url: string, init?: RequestInit) => worker.fetch(new Request(url, init), env, {} as any);
 const C = "https://agentflare.leofranklin.me";
 
 describe("console host", () => {
-  it("serves the console page on any non-API path", async () => {
+  it("serves the web console on any non-API path", async () => {
     for (const p of ["/", "/agents/x.agentflare.eth"]) {
       const r = await call(C + p);
       expect(r.status).toBe(200);

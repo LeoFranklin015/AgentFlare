@@ -3,7 +3,7 @@ import { createWalletClient, getAddress, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { createSiweMessage, generateSiweNonce } from "viem/siwe";
-import { bundler, managerAbi, PERMISSIONS_MANAGER, sessionScope } from "../bundler";
+import { managerAbi, PERMISSIONS_MANAGER, sessionScope } from "../bundler";
 import { JAW_GRANT_GAS, SESSION_TTL } from "../constants";
 import { hashToken, json, now, randomToken } from "../env";
 import { client } from "../gate";
@@ -15,6 +15,7 @@ const ctx = (c: Context<AppEnv>) => ({ req: c.req.raw, env: c.env, addr: c.get("
 
 /** Console sign-in and the JAW account setup that precedes it. Public: no session token needed. */
 export const sessionRoutes = new Hono<AppEnv>()
+  .get("/api/config", (c) => json({ jaw_api_key: c.env.JAW_API_KEY ?? "" }))
   .post("/api/session/nonce", async (c) => {
     const { req, env } = ctx(c);
     const { address } = (await req.json().catch(() => ({}))) as any;
