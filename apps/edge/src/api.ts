@@ -47,6 +47,7 @@ async function agentView(env: Env, a: AgentRow) {
 const parentOf = (name: string) => name.split(".").slice(1).join(".");
 const DAY = 86400;
 // Root roles an imported name's owner delegates on its subregistry so another account can run agents under it.
+const REVOKED_SCOPES_KEY = "agentflare-scopes-revoked";
 const OPERATOR_ROLES = { registrar: 1n << 0n, renew: 1n << 16n };
 const OPERATOR_BITMAP = OPERATOR_ROLES.registrar | OPERATOR_ROLES.renew;
 const userRegistry = (address: string) => ({ address: address as `0x${string}`, abi: contract("UserRegistryImpl").abi });
@@ -326,7 +327,15 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
         data = b.action === "restore_agent" ? grantStatusRole(a.name, a.agent_key_address as `0x${string}`) : revokeStatusRole(a.agent_key_address as `0x${string}`); break;
       case "revoke_app": case "restore_app":
         if (!conn.endsWith(`.${a.name}`)) return json({ error: "connection must be a child of the agent" }, 400);
-        data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [[SCOPES_KEY, LEGACY_SCOPES_KEY].map((k, i) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsEncode(conn), k, b.action === "restore_app" && i === 0 ? SCOPES.join(",") : ""] }))] }); break;
+      {
+        // Revoking keeps the app's own scopes in a side record so Restore brings back exactly what the owner granted.
+        const t = await resolveTexts(client(env), conn, [SCOPES_KEY, LEGACY_SCOPES_KEY, REVOKED_SCOPES_KEY], env.UNIVERSAL_RESOLVER);
+        const set = (k: string, v: string) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsEncode(conn), k, v] });
+        const calls = b.action === "revoke_app"
+          ? [set(SCOPES_KEY, ""), set(LEGACY_SCOPES_KEY, ""), set(REVOKED_SCOPES_KEY, t[SCOPES_KEY] || t[LEGACY_SCOPES_KEY] || t[REVOKED_SCOPES_KEY] || "")]
+          : [set(SCOPES_KEY, t[SCOPES_KEY] || t[REVOKED_SCOPES_KEY] || t[LEGACY_SCOPES_KEY] || SCOPES.join(",")), set(LEGACY_SCOPES_KEY, ""), set(REVOKED_SCOPES_KEY, "")];
+        data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [calls] }); break;
+      }
       case "publish_accounts": {
         const pk = (await decryptKey(env, a.agent_key_enc)) as `0x${string}`, expiresAt = BigInt(now() + CONSENT_TTL);
         const signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(a.name, CHAIN, CHAIN, a.agent_key_address as `0x${string}`, expiresAt));
