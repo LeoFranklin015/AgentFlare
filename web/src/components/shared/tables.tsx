@@ -1,4 +1,5 @@
 "use client";
+import { Plug, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -36,7 +37,7 @@ export function EventsTable({ logs, showAgent }: { logs: LogRow[]; showAgent?: b
             ))}
           </TableBody>
         </Table>
-      ) : <Empty>No events yet.</Empty>}
+      ) : <Empty icon={ShieldCheck}>No events yet.</Empty>}
     </div>
   );
 }
@@ -45,7 +46,7 @@ export function EventsTable({ logs, showAgent }: { logs: LogRow[]; showAgent?: b
 export function AppsTable({ connections, showAgent, onChange }: { connections: Connection[]; showAgent?: boolean; onChange: () => void }) {
   const { action } = useOwnerTx();
   const [busy, setBusy] = useState<string | null>(null);
-  if (!connections.length) return <Empty>No apps connected yet. Add the agent&apos;s MCP URL to an MCP client to connect one.</Empty>;
+  if (!connections.length) return <Empty icon={Plug}>No apps connected yet. Add the agent&apos;s MCP URL to an MCP client to connect one.</Empty>;
   const run = async (c: Connection, act: "revoke_app" | "restore_app") => {
     const agent = c.agent_name ?? c.connection_name.split(".").slice(1).join(".");
     setBusy(c.connection_name);

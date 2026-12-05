@@ -1,4 +1,5 @@
 "use client";
+import { Bot } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,7 @@ import { CopyButton, Empty, LiveBadge } from "./bits";
 
 interface Row { name: string; live: boolean; connections: number; unread: number; email: string; mcp_url: string }
 
-export function AgentsTable({ agents, search }: { agents: Row[]; search?: boolean }) {
+export function AgentsTable({ agents, search, compact }: { agents: Row[]; search?: boolean; compact?: boolean }) {
   const [q, setQ] = useState("");
   const rows = agents.filter((a) => a.name.includes(q.trim().toLowerCase()));
   return (
@@ -16,21 +17,20 @@ export function AgentsTable({ agents, search }: { agents: Row[]; search?: boolea
       {search ? <div className="border-b p-3"><Input placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs" /></div> : null}
       {rows.length ? (
         <Table>
-          <TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Status</TableHead><TableHead>MCP endpoint</TableHead><TableHead>Email</TableHead><TableHead className="text-right">Apps</TableHead><TableHead className="text-right">Unread</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Agent</TableHead><TableHead>Status</TableHead>{compact ? null : <TableHead>MCP endpoint</TableHead>}<TableHead className="text-right">Apps</TableHead><TableHead className="text-right">Unread</TableHead></TableRow></TableHeader>
           <TableBody>
             {rows.map((a) => (
               <TableRow key={a.name}>
-                <TableCell><Link className="font-medium hover:underline" href={href.agent(a.name)}>{a.name}</Link></TableCell>
+                <TableCell><Link className="font-semibold text-primary hover:underline" href={href.agent(a.name)}>{a.name}</Link><div className="flex items-center gap-1 text-xs text-muted-foreground">{a.email}<CopyButton value={a.email} /></div></TableCell>
                 <TableCell><LiveBadge live={a.live} /></TableCell>
-                <TableCell><div className="flex items-center gap-1 font-mono text-xs">{a.mcp_url}<CopyButton value={a.mcp_url} /></div></TableCell>
-                <TableCell><div className="flex items-center gap-1 font-mono text-xs">{a.email}<CopyButton value={a.email} /></div></TableCell>
+                {compact ? null : <TableCell><div className="flex items-center gap-1 font-mono text-xs"><span className="max-w-56 truncate">{a.mcp_url.replace(/^https:\/\//, "")}</span><CopyButton value={a.mcp_url} /></div></TableCell>}
                 <TableCell className="text-right tabular-nums">{a.connections}</TableCell>
                 <TableCell className="text-right tabular-nums">{a.unread}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      ) : <Empty>{agents.length ? "No agents match." : "No agents yet."}</Empty>}
+      ) : <Empty icon={Bot}>{agents.length ? "No agents match." : "No agents yet."}</Empty>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 "use client";
-import { Check, Copy, X } from "lucide-react";
+import { Check, Copy, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -84,7 +84,7 @@ export function PageHeader({ title, badges, description, actions, crumbs }: { ti
 /** Underlined page tabs, the active one in blue. */
 export function LineTabs({ tabs, active }: { tabs: [string, string, string][]; active: string }) {
   return (
-    <div className="mt-1 mb-5 flex overflow-x-auto border-b">
+    <div className="mt-1 mb-5 flex flex-wrap border-b">
       {tabs.map(([k, t, to]) => (
         <Link key={k} href={to} className={cn("-mb-px border-b-2 border-transparent px-3.5 py-2.5 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground", k === active && "border-primary font-semibold text-primary hover:text-primary")}>{t}</Link>
       ))}
@@ -92,7 +92,14 @@ export function LineTabs({ tabs, active }: { tabs: [string, string, string][]; a
   );
 }
 
-export const Empty = ({ children }: { children: ReactNode }) => <div className="px-5 py-10 text-center text-sm text-muted-foreground">{children}</div>;
+export function Empty({ children, icon: Icon }: { children: ReactNode; icon?: LucideIcon }) {
+  return (
+    <div className="flex flex-col items-center gap-2.5 px-5 py-10 text-center text-sm text-muted-foreground">
+      {Icon ? <div className="grid size-10 place-items-center rounded-full bg-muted"><Icon className="size-5 text-faint" /></div> : null}
+      <div className="max-w-md">{children}</div>
+    </div>
+  );
+}
 
 /** Allowed (blue) and blocked (orange) requests per hour for the last 24 hours. */
 export function HourlyChart({ hourly }: { hourly: { h: number; ok: number; refused: number }[] }) {

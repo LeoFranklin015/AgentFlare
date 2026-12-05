@@ -1,7 +1,7 @@
 "use client";
-import { ArrowLeft, Bot, Globe, Home, LayoutDashboard, LineChart, Mail, Plug, Plus, Settings, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Bot, Globe, Home, LayoutDashboard, LineChart, Mail, Plug, Plus, Search, Settings, ShieldAlert } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { parentOf, short } from "@/lib/format";
@@ -9,6 +9,7 @@ import { href, type ZoneSection } from "@/lib/routes";
 import { useZones } from "@/lib/zones";
 import { cn } from "@/lib/utils";
 import { ImportDialog } from "./import-dialog";
+import { Button } from "./ui/button";
 import { Logo } from "./logo";
 
 const SECTIONS: [ZoneSection, string, typeof Home][] = [
@@ -60,6 +61,34 @@ function Sidebar() {
   );
 }
 
+/** "Go to…" box: jumps to any name or agent the owner has. */
+function GoTo() {
+  const router = useRouter(), { zones } = useZones();
+  const [q, setQ] = useState(""), [open, setOpen] = useState(false);
+  const targets = (zones ?? []).flatMap((z) => [
+    ...(z.imported ? [{ name: z.name, to: href.zone(z.name), kind: "Name" }] : []),
+    ...z.names.map((n) => ({ name: n.name, to: href.agent(n.name), kind: "Agent" })),
+  ]);
+  const hits = targets.filter((t) => t.name.includes(q.trim().toLowerCase())).slice(0, 6);
+  const go = (to: string) => { setQ(""); setOpen(false); router.push(to); };
+  return (
+    <form className="relative hidden w-72 lg:block" onSubmit={(e) => { e.preventDefault(); if (hits[0]) go(hits[0].to); }}>
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" />
+      <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        placeholder="Go to…" aria-label="Go to a name or agent" className="h-8 w-full rounded-[4px] border bg-muted pr-2 pl-8 text-sm outline-none focus:border-ring focus:bg-card" />
+      {open && q && (
+        <div className="absolute inset-x-0 top-9 z-30 overflow-hidden rounded-md border bg-card shadow-lg">
+          {hits.length ? hits.map((t) => (
+            <button type="button" key={t.to} onMouseDown={() => go(t.to)} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-accent">
+              <span className="truncate">{t.name}</span><span className="text-xs text-faint">{t.kind}</span>
+            </button>
+          )) : <div className="px-3 py-2 text-sm text-muted-foreground">No matches</div>}
+        </div>
+      )}
+    </form>
+  );
+}
+
 /** Signed-in frame in the Cloudflare dashboard layout: white top bar, white sidebar, grey page. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { address, signOut } = useAuth();
@@ -71,7 +100,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Link href="/" className="mr-2 flex items-center gap-2 text-[17px] font-bold tracking-tight text-foreground hover:no-underline"><Logo />Agentflare</Link>
         <Link href="/" className="rounded-[4px] px-2 py-1 text-sm text-foreground hover:bg-muted">{short(address)}&apos;s Account</Link>
         <div className="flex-1" />
-        <button onClick={() => setImporting(true)} className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border bg-card px-3 text-sm hover:bg-muted"><Plus className="size-3.5" />Add</button>
+        <GoTo />
+        <Button size="sm" className="h-8 px-3" onClick={() => setImporting(true)}><Plus className="size-3.5" />Add</Button>
         <span className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground">Sepolia · ENSv2</span>
         <button onClick={signOut} className="rounded-[4px] px-2 py-1 text-sm hover:bg-muted">Log out</button>
         <div className="grid size-[30px] place-items-center rounded-full bg-gradient-to-br from-brand to-brand-light text-xs font-bold text-white">{address.slice(2, 4).toUpperCase()}</div>

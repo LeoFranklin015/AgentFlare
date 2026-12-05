@@ -1,4 +1,5 @@
 "use client";
+import { LineChart, Mail } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { ago, errorText, fullTime, label } from "@/lib/format";
+import { ago, errorText, fullTime, label, short } from "@/lib/format";
 import { href } from "@/lib/routes";
 import type { Zone } from "@/lib/types";
 import { useZones } from "@/lib/zones";
@@ -36,7 +37,7 @@ function Traffic({ z }: { z: Zone }) {
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">Traffic, last 24 hours</CardTitle></CardHeader>
-      <CardContent>{z.hourly.length ? <HourlyChart hourly={z.hourly} /> : <Empty>No traffic yet.</Empty>}</CardContent>
+      <CardContent>{z.hourly.length ? <HourlyChart hourly={z.hourly} /> : <Empty icon={LineChart}>No traffic yet.</Empty>}</CardContent>
     </Card>
   );
 }
@@ -48,8 +49,8 @@ function Details({ z, stacked }: { z: Zone; stacked?: boolean }) {
       <CardHeader><CardTitle>Name details</CardTitle></CardHeader>
       <CardContent>
         <KeyValues stacked={stacked} rows={[
-          ["Owner", z.owner, z.owner ?? undefined], ["Your role", z.role], ["Subregistry", z.subregistry, z.subregistry ?? undefined],
-          ["Universal resolver", z.universal_resolver], ["Expires", z.expiry ? new Date(z.expiry * 1000).toLocaleDateString() : "—"],
+          ["Owner", z.owner && short(z.owner), z.owner ?? undefined], ["Your role", z.role], ["Subregistry", z.subregistry && short(z.subregistry), z.subregistry ?? undefined],
+          ["Universal resolver", short(z.universal_resolver), z.universal_resolver], ["Expires", z.expiry ? new Date(z.expiry * 1000).toLocaleDateString() : "—"],
           ["Agent endpoint", `https://<agent>--${zoneHost}.${z.edge_domain}/mcp`], ["Agent email", `<agent>.${zoneHost}@${z.mail_domain}`],
         ]} />
       </CardContent>
@@ -70,7 +71,7 @@ export function Overview({ z }: { z: Zone }) {
               <h3 className="text-[15px] font-semibold">Agents</h3>
               <Button size="sm" asChild><Link href={href.create(z.name)}>Create agent</Link></Button>
             </div>
-            <AgentsTable agents={z.agents.slice(0, 5)} />
+            <AgentsTable compact agents={z.agents.slice(0, 5)} />
           </Card>
         </div>
         <div className="grid gap-4">
@@ -108,7 +109,7 @@ export function Email({ z }: { z: Zone }) {
             ))}
           </TableBody>
         </Table>
-      ) : <Empty>No mail yet.</Empty>}
+      ) : <Empty icon={Mail}>No mail yet.</Empty>}
     </Card>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { Users } from "lucide-react";
 import { useState } from "react";
 import { Empty, KeyValues, Verdict } from "@/components/shared/bits";
 import { Button } from "@/components/ui/button";
@@ -91,7 +92,7 @@ function LeaseCard(p: Props) {
               ))}
             </TableBody>
           </Table>
-        ) : <Empty>No guardians yet.</Empty>}
+        ) : <Empty icon={Users}>No guardians yet.</Empty>}
         <form className="flex gap-2 border-t px-6 py-4" onSubmit={(e) => { e.preventDefault(); run("set_guardian", { guardian: guardian.trim(), enabled: true }, "Guardian added").then(() => setGuardian("")); }}>
           <Input className="font-mono" placeholder="0x… guardian address (teammate, monitor bot)" value={guardian} onChange={(e) => setGuardian(e.target.value)} />
           <Button type="submit" disabled={busy || !isAddress(guardian.trim())}>Add guardian</Button>

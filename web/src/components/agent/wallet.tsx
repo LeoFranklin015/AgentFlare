@@ -1,5 +1,5 @@
 "use client";
-import { ShieldCheck } from "lucide-react";
+import { Ban, CalendarClock, Coins, Receipt, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Empty, KeyValues } from "@/components/shared/bits";
@@ -47,7 +47,18 @@ function Connect({ agent: a, onChange }: Props) {
         <CardTitle className="text-base">Connect a wallet</CardTitle>
         <CardDescription>Your JAW account grants the agent key a daily ETH allowance on Base Sepolia. The cap and expiry are enforced on-chain by the JAW Permissions Manager; the agent pays with <code>wallet_send</code> and never holds your funds.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="grid gap-4">
+        <div className="overflow-hidden rounded-lg border">
+          {([
+            [Coins, "Daily cap in native ETH", "Enforced on-chain by the JAW Permissions Manager"],
+            [CalendarClock, "Ends with the lease", `At most ${MAX_PERMISSION_DAYS} days, then the agent must be granted again`],
+            [Ban, "Revoke any time", "The kill switch also stops every payment at the edge"],
+          ] as const).map(([Icon, t, d]) => (
+            <div key={t} className="flex items-center gap-3 border-b border-border-soft px-4 py-2.5 last:border-b-0">
+              <Icon className="size-4 text-muted-foreground" /><span className="text-sm font-medium">{t}</span><span className="flex-1 text-right text-[13px] text-muted-foreground">{d}</span>
+            </div>
+          ))}
+        </div>
         <form className="flex flex-wrap items-end gap-4" onSubmit={(e) => { e.preventDefault(); grant(); }}>
           <div className="grid gap-2"><Label htmlFor="allowance">Daily allowance (ETH)</Label><Input id="allowance" className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
           <div className="grid gap-2"><Label htmlFor="gas">Gas top-up for the agent key (ETH)</Label><Input id="gas" className="w-40" value={gas} onChange={(e) => setGas(e.target.value)} /></div>
@@ -121,7 +132,7 @@ function Connected({ agent: a, onChange }: Props) {
               ))}
             </TableBody>
           </Table>
-        ) : <Empty>No payments yet.</Empty>}
+        ) : <Empty icon={Receipt}>No payments yet.</Empty>}
       </Card>
     </div>
   );

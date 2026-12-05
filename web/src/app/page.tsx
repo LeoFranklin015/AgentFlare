@@ -1,5 +1,5 @@
 "use client";
-import { Plus } from "lucide-react";
+import { BookOpen, Globe, Plug, Plus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ClaimCard } from "@/components/home/claim-card";
@@ -49,7 +49,25 @@ export default function HomePage() {
           </Link>
         )) : <Empty>{rows.length ? "No names match." : "No names yet. Claim a free agentflare.eth name above, or import an ENSv2 name you own."}</Empty>}
       </div>
+      <h2 className="mt-8 mb-3 text-base font-semibold">Get started</h2>
+      <div className="grid gap-4 md:grid-cols-3">
+        <GetStarted icon={Globe} title="Bring your own ENS name" text="Import an ENSv2 name and grant Agentflare's operator roles to run agents under it." action="Import a name" onClick={() => setImporting(true)} />
+        <GetStarted icon={Plug} title="Connect an AI app" text="Add an agent's MCP endpoint to Claude, ChatGPT or Cursor. The app signs in with OAuth and you approve its scopes." action="View agents" to={href.agents()} />
+        <GetStarted icon={BookOpen} title="How the edge checks work" text="Every tool call and email is checked live against ENS: the agent is live, the lease is valid and the app holds the scope." action="Security events" to={zones?.[0] ? href.zone(zones[0].name, "security") : undefined} />
+      </div>
       <ImportDialog open={importing} onOpenChange={setImporting} />
+    </div>
+  );
+}
+
+function GetStarted({ icon: Icon, title, text, action, to, onClick }: { icon: LucideIcon; title: string; text: string; action: string; to?: string; onClick?: () => void }) {
+  return (
+    <div className="flex flex-col rounded-lg border bg-card p-5">
+      <div className="mb-3 grid size-9 place-items-center rounded-md bg-accent"><Icon className="size-4.5 text-primary" /></div>
+      <h3 className="font-semibold">{title}</h3>
+      <p className="mt-1 mb-4 flex-1 text-[13px] text-muted-foreground">{text}</p>
+      {onClick ? <button onClick={onClick} className="self-start text-sm font-semibold text-primary hover:underline">{action} →</button>
+        : to ? <Link href={to} className="self-start text-sm font-semibold text-primary hover:underline">{action} →</Link> : null}
     </div>
   );
 }
