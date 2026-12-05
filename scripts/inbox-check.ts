@@ -1,0 +1,28 @@
+import { privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
+const B = "https://limen.leofranklin.me", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
+const req = async (m: string, p: string, b?: unknown, t?: string) => { const r = await fetch(B + p, { method: m, headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, ...(await r.json() as any) }; };
+const n = await req("POST", "/api/session/nonce", { address: o.address });
+const { token } = await req("POST", "/api/session/verify", { nonce: n.nonce, signature: await o.signMessage({ message: n.message }) });
+const R = "/api/agents/research.agentflare.eth/messages", D = "/api/agents/demo1.agentflare.eth/messages";
+const inbox = await req("GET", R, undefined, token);
+console.log("research inbox:", inbox.messages.length, "counts:", JSON.stringify(inbox.counts));
+const subj = `Console test ${Date.now()}`;
+const sent = await req("POST", D, { to: "research.agentflare.eth", subject: subj, body: "Hi research, your verification code is 731904." }, token);
+console.log("demo1 send (to ENS name):", sent.status, sent.to);
+let got: any;
+for (let i = 0; i < 20 && !got; i++) { await new Promise((r) => setTimeout(r, 3000)); got = (await req("GET", `${R}?q=${encodeURIComponent(subj)}`, undefined, token)).messages[0]; }
+console.log("arrived in research:", !!got, "unread:", got && !got.read_at, "code:", got?.otp_code);
+const full = await req("GET", `${R}/${got.id}`, undefined, token);
+console.log("read: from", full.from_addr, "text ok:", full.text.includes("731904"), "has msg_id hidden:", !("msg_id" in full));
+const after = await req("GET", `${R}?q=${encodeURIComponent(subj)}`, undefined, token);
+console.log("marked read:", !!after.messages[0].read_at);
+const rep = await req("POST", R, { to: full.from_addr, subject: `Re: ${subj}`, body: "Got it, thanks.", reply_to: full.id }, token);
+console.log("reply:", rep.status, rep.to);
+const sentF = await req("GET", `${R}?folder=sent&q=${encodeURIComponent(subj)}`, undefined, token);
+console.log("in research sent:", sentF.messages.length);
+const bad = await req("POST", R, { to: "nope", subject: "x", body: "" }, token);
+console.log("bad recipient:", bad.status, bad.error);
+const other = await req("GET", "/api/agents/research.agentflare.eth/messages", undefined, undefined);
+console.log("no session:", other.status);

@@ -21,7 +21,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env) {
   const links = [...new Set((`${p.html ?? ""} ${text}`.match(/https?:\/\/[^\s"'<>)]+/g) ?? []))].slice(0, 50);
   const otp = extractOtp(p.subject ?? "", text);
   const id = randomToken(12);
-  await env.DB.prepare("INSERT INTO messages (id, agent_name, direction, from_addr, to_addr, subject, text, links, otp_code, otp_confidence, received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-    .bind(id, agent.name, "in", p.from?.address ?? message.from, message.to, p.subject ?? "", text, JSON.stringify(links), otp?.code ?? null, otp?.confidence ?? null, now()).run();
+  await env.DB.prepare("INSERT INTO messages (id, agent_name, direction, from_addr, from_name, to_addr, subject, text, links, otp_code, otp_confidence, msg_id, received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(id, agent.name, "in", p.from?.address ?? message.from, p.from?.name || null, message.to, p.subject ?? "", text, JSON.stringify(links), otp?.code ?? null, otp?.confidence ?? null, p.messageId ?? null, now()).run();
   await log(env, { agent_name: agent.name, kind: "mail_in", verdict: "ok", reason: otp ? "otp" : undefined });
 }

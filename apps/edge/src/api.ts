@@ -4,7 +4,8 @@ import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
 import { dnsEncode, findOwner, readGate, resolveTexts, resolverAbi } from "../../../packages/ens/index";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
-import { type AgentRow, type Env, encryptKey, getAgent, hashToken, json, now, randomToken } from "./env";
+import { type AgentRow, type Env, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
+import { SendError, sendAsAgent } from "./mail/outbound";
 import { client, gate } from "./gate";
 
 const SESSION_TTL = 12 * 3600;
@@ -22,7 +23,7 @@ async function agentView(env: Env, a: AgentRow) {
     gate(env, a),
     env.DB.prepare("SELECT connection_name, app, consent_tx, confirmed, created_at FROM connections WHERE agent_name = ? ORDER BY created_at DESC").bind(a.name).all<any>(),
     env.DB.prepare("SELECT ts, connection_name, kind, tool, verdict, reason FROM logs WHERE agent_name = ? ORDER BY id DESC LIMIT 50").bind(a.name).all<any>(),
-    env.DB.prepare("SELECT id, direction, from_addr, to_addr, subject, otp_code, received_at FROM messages WHERE agent_name = ? ORDER BY received_at DESC LIMIT 25").bind(a.name).all<any>(),
+    env.DB.prepare("SELECT COUNT(*) n FROM messages WHERE agent_name = ? AND direction = 'in' AND read_at IS NULL").bind(a.name).first<{ n: number }>(),
   ]);
   const connections = await Promise.all(conns.results.map(async (c) => {
     const v = await gate(env, a, c.connection_name);
@@ -31,8 +32,38 @@ async function agentView(env: Env, a: AgentRow) {
   return {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,
     mcp_url: `https://${a.hostname}/mcp`, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`,
-    live: live.ok, records, connections, logs: logs.results, messages: msgs.results,
+    live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0,
   };
+}
+
+async function messages(req: Request, env: Env, a: AgentRow, id?: string): Promise<Response> {
+  if (!id && req.method === "GET") {
+    const u = new URL(req.url), folder = u.searchParams.get("folder") === "sent" ? "out" : "in", q = (u.searchParams.get("q") ?? "").trim().toLowerCase();
+    const like = `%${q.replace(/[%_]/g, "")}%`;
+    const r = await env.DB.prepare("SELECT id, direction, from_addr, from_name, to_addr, subject, substr(text, 1, 160) snippet, otp_code, read_at, received_at FROM messages WHERE agent_name = ? AND direction = ? AND (? = '' OR lower(subject) LIKE ? OR lower(from_addr) LIKE ? OR lower(to_addr) LIKE ? OR lower(text) LIKE ?) ORDER BY received_at DESC LIMIT 100")
+      .bind(a.name, folder, q, like, like, like, like).all<any>();
+    const c = await env.DB.prepare("SELECT SUM(direction = 'in' AND read_at IS NULL) unread, SUM(direction = 'in') inbox, SUM(direction = 'out') sent FROM messages WHERE agent_name = ?").bind(a.name).first<any>();
+    return json({ messages: r.results, counts: { unread: c?.unread ?? 0, inbox: c?.inbox ?? 0, sent: c?.sent ?? 0 } });
+  }
+  if (!id && req.method === "POST") {
+    const b = (await req.json().catch(() => ({}))) as any;
+    const v = await gate(env, a);
+    if (!v.ok) { await log(env, { agent_name: a.name, kind: "mail_out", tool: "console", verdict: "refused", reason: v.error }); return json({ error: "Agent is off: turn it on to send mail" }, 409); }
+    if (!String(b.to ?? "").trim() || !String(b.subject ?? "").trim()) return json({ error: "To and subject are required" }, 400);
+    try {
+      const r = await sendAsAgent(env, a, { to: String(b.to), subject: String(b.subject), body: String(b.body ?? ""), replyTo: b.reply_to ? String(b.reply_to) : undefined });
+      await log(env, { agent_name: a.name, kind: "mail_out", tool: "console", verdict: "ok" });
+      return json(r);
+    } catch (e: any) { return json({ error: e.message }, e instanceof SendError && e.code === "not_found" ? 400 : 502); }
+  }
+  if (!id) return json({ error: "method not allowed" }, 405);
+  if (req.method === "DELETE") { await env.DB.prepare("DELETE FROM messages WHERE agent_name = ? AND id = ?").bind(a.name, id).run(); return json({ ok: true }); }
+  const msg = await env.DB.prepare("SELECT * FROM messages WHERE agent_name = ? AND id = ?").bind(a.name, id).first<any>();
+  if (!msg) return json({ error: "not_found" }, 404);
+  if (req.method === "PATCH") { const b = (await req.json().catch(() => ({}))) as any; await env.DB.prepare("UPDATE messages SET read_at = ? WHERE id = ?").bind(b.unread ? null : now(), id).run(); return json({ ok: true }); }
+  if (!msg.read_at) await env.DB.prepare("UPDATE messages SET read_at = ? WHERE id = ?").bind(now(), id).run();
+  const { text, links, otp_code, otp_confidence, msg_id, ...rest } = msg;
+  return json({ ...rest, text, links: JSON.parse(links ?? "[]"), otp: otp_code ? { code: otp_code, confidence: otp_confidence } : null });
 }
 
 export async function api(req: Request, env: Env, path: string): Promise<Response> {
@@ -59,7 +90,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
   if (!addr) return json({ error: "sign in required" }, 401);
   if (path === "/api/agents" && req.method === "GET") {
     const r = await env.DB.prepare("SELECT name, hostname, created_at FROM agents WHERE lower(owner_address) = ? ORDER BY created_at DESC").bind(addr).all<any>();
-    const agents = await Promise.all(r.results.map(async (x) => { const a = (await getAgent(env, x.name))!; const v = await gate(env, a); const n = await env.DB.prepare("SELECT COUNT(*) n FROM connections WHERE agent_name = ?").bind(a.name).first<{ n: number }>(); return { name: a.name, live: v.ok, connections: n?.n ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp` }; }));
+    const agents = await Promise.all(r.results.map(async (x) => { const a = (await getAgent(env, x.name))!; const v = await gate(env, a); const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM connections WHERE agent_name = ?1) n, (SELECT COUNT(*) FROM messages WHERE agent_name = ?1 AND direction = 'in' AND read_at IS NULL) u").bind(a.name).first<{ n: number; u: number }>(); return { name: a.name, live: v.ok, connections: n?.n ?? 0, unread: n?.u ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp` }; }));
     return json({ address: addr, agents });
   }
   if (path === "/api/agents/prepare" && req.method === "POST") {
@@ -103,11 +134,12 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     ]);
     return json({ name: p.name, mcp_url: `https://${nameToHost(p.name, env.LIMEN_DOMAIN)}/mcp`, email: `${nameToEmailLocal(p.name)}@${env.MAIL_DOMAIN}` });
   }
-  const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx)?$/.exec(path);
+  const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx|\/messages(?:\/([A-Za-z0-9_-]+))?)?$/.exec(path);
   if (m) {
     const a = await ownAgent(env, addr, m[1]);
     if (!a) return json({ error: "not your agent" }, 404);
     if (!m[2]) return json(await agentView(env, a));
+    if (m[2].startsWith("/messages")) return messages(req, env, a, m[3]);
     const b = (await req.json().catch(() => ({}))) as any;
     const conn = String(b.connection ?? "");
     let data: `0x${string}`;
