@@ -2,3 +2,4 @@ node_modules
 .secrets
 .dev.vars
 .wrangler
+.secrets-step0.log

@@ -1,0 +1,129 @@
+# Agentflare
+
+**ENS-native identity, inboxes and kill switches for AI agents, enforced at the edge.**
+
+Agentflare sits in front of an AI agent the way Cloudflare sits in front of a domain. ENSv2 holds the agent's identity, endpoint, permissions, accounts and liveness. The Agentflare edge (a Cloudflare Worker) reads ENS before every MCP call and every inbound email, and refuses anything ENS no longer allows, from the next block.
+
+- Console: https://agentflare.leofranklin.me
+- Agent MCP endpoint: `https://<label>--<parent>.leofranklin.me/mcp` (e.g. `https://research--agentflare.leofranklin.me/mcp`)
+- Agent inbox: `<label>.<parent>@agents.leofranklin.me`
+- Demo shop: https://shop.leofranklin.me (MCP at `/mcp`, ENS name `hoodiehut.eth`)
+- Network: Sepolia, ENSv2 contracts from `ensdomains/contracts-v2`
+- Registrar: `AgentflareRegistrar` at [`0xf237302A4bF26b338877805dF523B60fA180BE15`](https://sepolia.etherscan.io/address/0xf237302A4bF26b338877805dF523B60fA180BE15)
+
+## What it does
+
+1. **Create an agent from an ENSv2 name.** One transaction to `AgentflareRegistrar` creates `<label>.agentflare.eth`: a fresh `PermissionedResolver`, its records, an ENSIP-28 proof for the agent key, a soulbound subname with a lease, and the agent key's liveness role.
+2. **Connect any MCP client** (Claude, ChatGPT, MCP Inspector) with OAuth 2.1: discovery, dynamic client registration, PKCE, refresh tokens. The owner's consent is written to ENS as a connection name (`claude.research.agentflare.eth`) carrying the app's scopes.
+3. **Give it an inbox.** Cloudflare Email Routing delivers to the Worker; Resend sends. MCP tools read mail, wait for one-time codes and send mail to an address or an ENS name. Mail bodies are returned as untrusted external content.
+4. **Revoke one app** by clearing that connection's `agentflare-scopes` record. Its next call gets `app_revoked`; other apps keep working.
+5. **Revoke the whole agent** by removing the agent key's role on the `agent-status` record (owner, or a guardian). Every app gets `agent_revoked` and inbound mail is rejected with SMTP 550.
+6. **Let it lapse.** If the owner stops renewing the lease, the name expires, stops resolving, and the edge refuses it with no server action.
+
+## Architecture
+
+```
+MCP client ──OAuth/MCP──▶ agentflare-edge (Cloudflare Worker) ──reads──▶ ENSv2 on Sepolia
+mail sender ──SMTP──▶ Cloudflare Email Routing ─▶ same Worker            (UniversalResolverV2,
+                                                  │                        PermissionedResolver,
+                                                  ├─ D1: tokens, logs,     UserRegistry,
+                                                  │   mail, encrypted keys AgentflareRegistrar)
+                                                  └─ Resend: outbound mail
+```
+
+- **On-chain (ENS):** names, resolver, records, roles, lease, guardians, ENSIP-28 proofs, per-app scopes.
+- **Off-chain (D1):** OAuth tokens, mail, logs, the agent private key (AES-GCM encrypted). The agent key never pays gas.
+- **Gate:** per request, one multicall reads the resolver from `UniversalResolverV2`, the agent key's role on `agent-status`, and the connection's scopes. Results are cached per block number, so revocation applies from the next block.
+
+### Repo layout
+
+| Path | What |
+|---|---|
+| `contracts/` | `AgentflareRegistrar` (Foundry), minimal ENSv2 interfaces, Sepolia fork tests |
+| `apps/edge/` | Edge Worker: OAuth, MCP server, gate, inbound/outbound mail, console API and UI |
+| `apps/demo-shop/` | Hoodie Hut: email-OTP signup and orders, web and MCP |
+| `packages/ens/` | ENSv2 reads/writes (viem), ENSIP-28 signing/verification, registrar helpers, generated deployment ABIs |
+| `scripts/` | Step-0 proof, deploys, end-to-end and live checks |
+| `test/` | Unit tests (name mapping, OTP extraction, resource hashing, ENSIP-28) |
+
+## AgentflareRegistrar
+
+ENSv2 separates the registry (ownership, expiry, roles) from resolvers (records), and lets a contract hold `ROLE_REGISTRAR` and `ROLE_RENEW` on a `UserRegistry` to enforce registration policy in code ([Exploring subnames in ENSv2](https://ens.domains/blog/post/exploring-subnames-ensv2)). `AgentflareRegistrar` is that policy for agents. It uses only stock ENSv2 contracts underneath (`UserRegistry`, `PermissionedResolver`, `VerifiableFactory`) and official EAC role bits.
+
+| Mechanic | How |
+|---|---|
+| One-transaction creation | `createAgent` deploys a `PermissionedResolver` through `VerifiableFactory`, initializes records and ENSIP-28 data, grants the agent key `ROLE_SET_TEXT` on `agent-status` only, hands resolver roles to the owner, drops its own, and registers the subname |
+| Verified agent key | The agent key's ENSIP-28 EIP-712 consent signature is checked on-chain before anything is written |
+| Soulbound names | Subnames are registered with an empty role bitmap: no transfer, resolver or subregistry roles, so the identity cannot be sold or repointed |
+| Lease as a dead-man's switch | Expiry is the `UserRegistry` expiry, capped at a deploy-time maximum. Only the owner can renew, through the registrar. An expired name stops resolving |
+| Guardian brake | The owner appoints guardians who can `switchOff` (revoke the agent key's role) but cannot `switchOn`, renew or take the name |
+| No hard-coded values | Parent registry, factory, resolver implementation, parent name, max lease and per-owner cap are constructor parameters. The deploy script reads ENS addresses from the deployment file and the parent's registry on-chain |
+
+Fork tests run against the live Sepolia ENSv2 contracts and the real `agentflare.eth` registry:
+
+```sh
+cd contracts
+forge install foundry-rs/forge-std --no-git
+SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
+PARENT_REGISTRY=<agentflare.eth UserRegistry> PARENT_OWNER=<its owner> \
+FACTORY=<VerifiableFactory> RESOLVER_IMPL=<PermissionedResolverImpl> forge test
+```
+
+## ENS records and roles
+
+| Name | Record / role | Meaning |
+|---|---|---|
+| `research.agentflare.eth` | `agent-status` text, plus `ROLE_SET_TEXT` on it for the agent key | Liveness. Removing the role is the kill switch |
+| | `agent-context`, `agent-endpoint[mcp]`, `email`, `addr` | Description, MCP URL, inbox, agent key |
+| | `accounts-chains`, `accounts[11155111]`, `accounts[11155111][<key>]` (data) | ENSIP-28 owned account with EIP-712 proof |
+| `claude.research.agentflare.eth` (data-only, same resolver) | `agentflare-scopes`, `agentflare-app` | One app's consent and scopes. Empty scopes = app revoked |
+| `hoodiehut.eth` | records + ENSIP-28 proof | Lets the agent verify the shop with `identity_verify` |
+
+## ENSIPs and standards
+
+- **ENSv2** registries, `PermissionedResolver`, EAC roles, `UniversalResolverV2`.
+- **ENSIP-28 (Draft)** owned accounts: written at creation, verified on-chain by the registrar and live by `identity_verify`.
+- **ENSIP-10 / ENSIP-1** resolution and namehash; DNS-encoded names.
+- **MCP** streamable HTTP; **OAuth 2.1** with RFC 8414/9728 discovery, RFC 7591 registration and PKCE.
+
+## MCP tools
+
+| Server | Tools |
+|---|---|
+| Agent (`/mcp` on the agent host) | `identity_whoami`, `identity_verify`, `inbox_list`, `inbox_read`, `inbox_wait_for_otp`, `inbox_send` |
+| Demo shop (`shop.leofranklin.me/mcp`) | `shop_catalog`, `shop_signup`, `shop_verify`, `shop_order` |
+
+Scopes: `identity:read`, `inbox:read`, `inbox:send`.
+
+## Run it
+
+Requirements: Node 22, Foundry, a Cloudflare account (Free works), a Resend key for the mail domain, a Sepolia key with test ETH.
+
+```sh
+npm install
+npx vitest run                                   # unit tests
+npx tsx scripts/gen-deployments.ts               # ENSv2 Sepolia ABIs/addresses
+SEPOLIA_TEST_PRIVATE_KEY=... npx tsx scripts/step0.ts            # register a parent, prove revoke
+SEPOLIA_TEST_PRIVATE_KEY=... npx tsx scripts/deploy-registrar.ts # deploy + grant registrar roles
+cd apps/edge && npx wrangler deploy              # edge (secrets via `wrangler secret put`)
+cd apps/demo-shop && npx wrangler deploy         # shop
+```
+
+Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, key-encryption key, token pepper) are Worker secrets and never committed.
+
+## Cuts and notes
+
+| Cut | Why / replacement |
+|---|---|
+| JAW agent wallet | No JAW MCP deployment on Sepolia was available. Next step: let the agent key be a JAW smart account and list it via ENSIP-28 |
+| Chain watcher, Durable Object cache | Not needed: ENS is read on every call, cached per block |
+| Live-streamed logs | Plain table from D1 with refused calls highlighted |
+| ChatGPT in the demo | Works with the same OAuth/MCP surface, but custom MCP servers need a Business/Enterprise workspace; MCP Inspector is the second app |
+| Signed outbound headers, shop signature check | Next step |
+| R2 raw MIME storage | Parsed text is stored in D1 only |
+
+The canonical Sepolia Universal Resolver proxy pointed at an older deployment at build time, so Agentflare uses `UniversalResolverV2` from the ENSv2 deployment file (overridable by config).
+
+## Next steps
+
+ENSIP-31 payment preference, ENSIP-25 / ERC-8004 link, `profile_set_status`, `wallet_balance`, `wallet_pay` tools, receipt parsing, fleet view, mainnet and offchain names, custom mail domains, signed mail and ERC-1271 agent keys in the registrar.
