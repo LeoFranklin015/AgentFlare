@@ -23,6 +23,33 @@ class ToolFail extends Error { constructor(public code: ToolError, msg: string) 
 const ok = (v: unknown) => ({ content: [{ type: "text", text: JSON.stringify(v) }], structuredContent: v });
 const fail = (code: ToolError, message: string) => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message }) }], structuredContent: { error: code, message } });
 
+/** Public agent card, read live from the agent's ENS records on every request. */
+export async function agentCard(env: Env, agent: AgentRow) {
+  const name = agent.name;
+  const [t, accounts, verdict] = await Promise.all([
+    resolveTexts(client(env), name, ["agent-context", "description", "agent-endpoint[mcp]", "email", "agent-status", "agentflare-wallet"], env.UNIVERSAL_RESOLVER),
+    verifyAccounts(client(env), name, 11155111, env.UNIVERSAL_RESOLVER).catch(() => []),
+    gate(env, agent),
+  ]);
+  const resolves = Object.values(t).some((v) => v) || accounts.length > 0;
+  if (!resolves) return json({ error: "not_found", message: `${name} has no ENS records on Sepolia` }, 404);
+  return json(
+    {
+      name,
+      description: t["agent-context"] || t.description || undefined,
+      endpoints: { mcp: t["agent-endpoint[mcp]"] || undefined },
+      email: t.email || undefined,
+      live: verdict.ok,
+      status: t["agent-status"] || undefined,
+      wallet: t["agentflare-wallet"] || undefined,
+      accounts,
+      source: { chainId: 11155111, registry: "ENSv2", standard: "ENSIP-28 (Draft)" },
+    },
+    200,
+    { "access-control-allow-origin": "*", "cache-control": "public, max-age=15" },
+  );
+}
+
 async function runTool(env: Env, agent: AgentRow, origin: string, name: string, a: any, conn: string) {
   const email = `${nameToEmailLocal(agent.name)}@${env.MAIL_DOMAIN}`;
   switch (name) {

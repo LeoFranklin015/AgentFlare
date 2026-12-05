@@ -3,7 +3,7 @@ import { type Env, getAgent, json } from "./env";
 import { api } from "./api";
 import { consoleHtml } from "./console";
 import { handleEmail } from "./mail/inbound";
-import { handleMcp } from "./mcp";
+import { agentCard, handleMcp } from "./mcp";
 import { authServerMetadata, authorize, bearer, consentApi, protectedResource, register, token } from "./oauth";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "authorization,content-type,mcp-protocol-version,mcp-session-id", "access-control-expose-headers": "www-authenticate,mcp-session-id" };
@@ -25,7 +25,7 @@ export default {
     const p = url.pathname, origin = url.origin;
     if (p.startsWith("/.well-known/oauth-protected-resource")) return protectedResource(origin);
     if (p.startsWith("/.well-known/oauth-authorization-server") || p.startsWith("/.well-known/openid-configuration")) return authServerMetadata(origin);
-    if (p === "/.well-known/agent-card.json") return json({ name: agent.name, mcp: `${origin}/mcp`, email: `${nameToEmailLocal(agent.name)}@${env.MAIL_DOMAIN}`, accounts: [{ chainId: 11155111, account: agent.agent_key_address }] });
+    if (p === "/.well-known/agent-card.json") return agentCard(env, agent);
     if (p === "/register" && req.method === "POST") return register(req, env);
     if (p === "/authorize" && req.method === "GET") return authorize(req, env, agent);
     if (p.startsWith("/authorize/") && req.method === "POST") return consentApi(req, env, agent, p.slice("/authorize/".length));
