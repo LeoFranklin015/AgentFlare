@@ -1,9 +1,9 @@
-import { verifyMessage } from "viem";
 import { encodeConnectionRecords, findOwner } from "../../../packages/ens/index";
 import { isValidLabel } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, hashToken, json, now, randomToken, sha256b64u } from "./env";
 import { client } from "./gate";
+import { verifySignature } from "./wallet";
 import { consentPage } from "./consent";
 
 const ACCESS_TTL = 24 * 3600, REFRESH_TTL = 30 * 24 * 3600;
@@ -56,7 +56,7 @@ export async function consentApi(req: Request, env: Env, agent: AgentRow, step: 
   }
   if (step === "siwe") {
     if (!p.message) return err("invalid_request", "start first");
-    const good = await verifyMessage({ address: p.address, message: p.message, signature: b.signature }).catch(() => false);
+    const good = await verifySignature(env, p.address, p.message, b.signature);
     if (!good) return err("access_denied", "bad signature", 403);
     const owner = (await findOwner(client(env), agent.name, env.UNIVERSAL_RESOLVER)) ?? agent.owner_address;
     if (owner.toLowerCase() !== p.address) return err("access_denied", `only the owner of ${agent.name} (${owner}) can authorize apps`, 403);

@@ -18,6 +18,18 @@ globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => baseFetch(
 export const CHAIN = baseSepolia.id;
 export const EXPLORER = "https://sepolia.basescan.org";
 const payClient = (env: Env) => createPublicClient({ chain: baseSepolia, transport: http(env.WALLET_RPC_URL) });
+
+/**
+ * Sign-in signature check for EOAs and smart accounts. Smart accounts (JAW) sign with ERC-1271, wrapped in ERC-6492
+ * while undeployed, and that wrapper only validates on the chain the account signed for: Sepolia (ENS) or the
+ * wallet chain (Base Sepolia).
+ */
+export async function verifySignature(env: Env, address: `0x${string}`, message: string, signature: `0x${string}`): Promise<boolean> {
+  for (const c of [client(env), payClient(env)]) {
+    if (await c.verifyMessage({ address, message, signature }).catch(() => false)) return true;
+  }
+  return false;
+}
 export const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 export interface WalletRow { agent_name: string; account: Address; permission_id: Hex; allowance_wei: string; unit: string; expires_at: number; created_at: number }
 export class WalletError extends Error { constructor(public code: "wallet_not_set" | "spend_refused" | "not_found", msg: string) { super(msg); } }

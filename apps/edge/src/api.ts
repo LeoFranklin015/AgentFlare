@@ -1,4 +1,4 @@
-import { encodeFunctionData, namehash, verifyMessage } from "viem";
+import { encodeFunctionData, namehash } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs, grantStatusRole, revokeStatusRole } from "../../../packages/ens/create";
 import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
@@ -9,7 +9,7 @@ import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
 import { SendError, sendAsAgent } from "./mail/outbound";
 import { client, gate } from "./gate";
-import { WalletError, checkPermission, getWallet, walletStatus } from "./wallet";
+import { WalletError, checkPermission, getWallet, verifySignature, walletStatus } from "./wallet";
 
 const SESSION_TTL = 12 * 3600, CHAIN = 11155111, CONSENT_TTL = 90 * 86400;
 async function session(req: Request, env: Env): Promise<string | null> {
@@ -171,7 +171,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const p = await env.DB.prepare("SELECT * FROM oauth_pending WHERE id = ? AND client_id = 'console' AND expires_at > ?").bind(String(nonce ?? ""), now()).first<any>();
     if (!p) return json({ error: "expired" }, 400);
     await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(p.id).run();
-    const good = await client(env).verifyMessage({ address: p.address, message: p.message, signature }).catch(() => verifyMessage({ address: p.address, message: p.message, signature }).catch(() => false));
+    const good = await verifySignature(env, p.address, p.message, signature);
     if (!good) return json({ error: "bad signature" }, 403);
     const token = randomToken(32);
     await env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, token), "session", p.address, "", "", now() + SESSION_TTL).run();
