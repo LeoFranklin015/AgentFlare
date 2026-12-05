@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS agent_wallets (agent_name TEXT PRIMARY KEY, account TEXT NOT NULL, permission_id TEXT NOT NULL, allowance_wei TEXT NOT NULL, unit TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS payments (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, agent_name TEXT NOT NULL, connection_name TEXT, to_input TEXT, to_addr TEXT NOT NULL, amount_wei TEXT NOT NULL, memo TEXT, userop TEXT, tx_hash TEXT, status TEXT NOT NULL);

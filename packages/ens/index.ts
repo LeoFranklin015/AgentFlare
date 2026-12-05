@@ -56,6 +56,17 @@ export async function resolveTexts(pc: PublicClient, name: string, keys: string[
   }));
 }
 
+/** The ETH address record of any ENS name, via UniversalResolverV2. */
+export async function resolveAddr(pc: PublicClient, name: string, urOverride?: string): Promise<Address | null> {
+  const ur = universalResolver(urOverride);
+  try {
+    const r = (await pc.readContract({ ...ur, functionName: "resolve", args: [dnsEncode(name), encodeFunctionData({ abi: resolverAbi, functionName: "addr", args: [namehash(name)] })] } as any)) as any;
+    const { decodeFunctionResult } = await import("viem");
+    const a = decodeFunctionResult({ abi: resolverAbi, functionName: "addr", data: r[0] }) as Address;
+    return a && a !== zeroAddress ? getAddress(a) : null;
+  } catch { return null; }
+}
+
 export async function findOwner(pc: PublicClient, name: string, urOverride?: string): Promise<Address | null> {
   const ur = universalResolver(urOverride);
   try { const o = (await pc.readContract({ ...ur, functionName: "findOwner", args: [dnsEncode(name)] } as any)) as Address; return o === zeroAddress ? null : getAddress(o); } catch { return null; }

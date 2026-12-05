@@ -9,6 +9,7 @@ import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
 import { SendError, sendAsAgent } from "./mail/outbound";
 import { client, gate } from "./gate";
+import { WalletError, checkPermission, getWallet, walletStatus } from "./wallet";
 
 const SESSION_TTL = 12 * 3600, CHAIN = 11155111, CONSENT_TTL = 90 * 86400;
 async function session(req: Request, env: Env): Promise<string | null> {
@@ -20,13 +21,14 @@ async function session(req: Request, env: Env): Promise<string | null> {
 const ownAgent = async (env: Env, addr: string, name: string) => { const a = await getAgent(env, name); return a && a.owner_address.toLowerCase() === addr ? a : null; };
 
 async function agentView(env: Env, a: AgentRow) {
-  const [records, live, conns, logs, msgs, accounts] = await Promise.all([
-    resolveTexts(client(env), a.name, ["agent-status", "agent-context", "agent-endpoint[mcp]", "email"], env.UNIVERSAL_RESOLVER),
+  const [records, live, conns, logs, msgs, accounts, wallet] = await Promise.all([
+    resolveTexts(client(env), a.name, ["agent-status", "agent-context", "agent-endpoint[mcp]", "email", "agentflare-wallet"], env.UNIVERSAL_RESOLVER),
     gate(env, a),
     env.DB.prepare("SELECT connection_name, app, consent_tx, confirmed, created_at FROM connections WHERE agent_name = ? ORDER BY created_at DESC").bind(a.name).all<any>(),
     env.DB.prepare("SELECT ts, connection_name, kind, tool, verdict, reason FROM logs WHERE agent_name = ? ORDER BY id DESC LIMIT 50").bind(a.name).all<any>(),
     env.DB.prepare("SELECT COUNT(*) n FROM messages WHERE agent_name = ? AND direction = 'in' AND read_at IS NULL").bind(a.name).first<{ n: number }>(),
     verifyAccounts(client(env), a.name, CHAIN, env.UNIVERSAL_RESOLVER).catch(() => []),
+    walletStatus(env, a).catch(() => null),
   ]);
   const { label, parent } = splitName(a.name), reg = registrarFor(parent);
   const lease = reg ? await readLease(client(env), reg, label).catch(() => null) : null;
@@ -38,6 +40,7 @@ async function agentView(env: Env, a: AgentRow) {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,
     mcp_url: `https://${a.hostname}/mcp`, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`,
     live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0, accounts, lease: lease?.managed ? lease : null,
+    wallet, jaw_api_key: env.JAW_API_KEY,
   };
 }
 
@@ -231,12 +234,21 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const reg = registrarFor(zone.name);
     return json({ ...(await zoneView(env, addr, zone)), registrar: reg ? { address: reg.address, max_lease_days: Math.floor(reg.maxLease / 86400), max_agents: reg.maxAgentsPerOwner } : null });
   }
-  const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx|\/messages(?:\/([A-Za-z0-9_-]+))?)?$/.exec(path);
+  const m = /^\/api\/agents\/([a-z0-9.-]+\.eth)(\/tx|\/wallet|\/messages(?:\/([A-Za-z0-9_-]+))?)?$/.exec(path);
   if (m) {
     const a = await ownAgent(env, addr, m[1]);
     if (!a) return json({ error: "not your agent" }, 404);
     if (!m[2]) return json(await agentView(env, a));
     if (m[2].startsWith("/messages")) return messages(req, env, a, m[3]);
+    if (m[2] === "/wallet") {
+      if (req.method === "DELETE") { await env.DB.prepare("DELETE FROM agent_wallets WHERE agent_name = ?").bind(a.name).run(); return json({ ok: true }); }
+      const w = (await req.json().catch(() => ({}))) as any;
+      try {
+        const p = await checkPermission(env, a, String(w.account ?? ""), String(w.permission_id ?? ""));
+        await env.DB.prepare("INSERT OR REPLACE INTO agent_wallets (agent_name, account, permission_id, allowance_wei, unit, expires_at, created_at) VALUES (?,?,?,?,?,?,?)").bind(a.name, p.account, p.permission_id, p.allowance_wei, p.unit, p.expires_at, now()).run();
+        return json({ ok: true, wallet: await walletStatus(env, a) });
+      } catch (e: any) { return json({ error: e instanceof WalletError ? e.message : `could not read the JAW permission: ${String(e?.message ?? e).slice(0, 200)}` }, 400); }
+    }
     const b = (await req.json().catch(() => ({}))) as any;
     const conn = String(b.connection ?? "");
     let data: `0x${string}`, to = a.resolver_address;
@@ -261,6 +273,11 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
         const pk = (await decryptKey(env, a.agent_key_enc)) as `0x${string}`, expiresAt = BigInt(now() + CONSENT_TTL);
         const signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(a.name, CHAIN, CHAIN, a.agent_key_address as `0x${string}`, expiresAt));
         data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [accountSetters(a.name, CHAIN, a.agent_key_address as `0x${string}`, expiresAt, signature)] }); break;
+      }
+      case "publish_wallet": {
+        const w = await getWallet(env, a.name);
+        if (!w) return json({ error: "connect a JAW wallet first" }, 400);
+        data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(a.name), "agentflare-wallet", w.account] }); break;
       }
       default: return json({ error: "unknown action" }, 400);
     }
