@@ -15,6 +15,7 @@
     "LEGACY_CONSOLE_HOST": "limen.leofranklin.me",
     "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
     "WALLET_RPC_URL": "https://sepolia.base.org",
+    "REOWN_PROJECT_ID": "927455d3657a683deaea3d28c025175e",
     "UNIVERSAL_RESOLVER": ""
   },
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],

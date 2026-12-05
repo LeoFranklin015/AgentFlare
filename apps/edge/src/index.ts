@@ -15,7 +15,7 @@ export default {
     if (url.hostname === env.CONSOLE_HOST) {
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
       if (url.pathname.startsWith("/api/")) return api(req, env, url.pathname);
-      return new Response(consoleHtml(), { headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response(consoleHtml(env.REOWN_PROJECT_ID), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
     const name = hostToName(url.hostname, env.LIMEN_DOMAIN);
     if (!name) return fetch(req); // not an agent host (apex, www, ...): pass through to origin
