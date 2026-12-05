@@ -26,3 +26,7 @@ const bad = await req("POST", R, { to: "nope", subject: "x", body: "" }, token);
 console.log("bad recipient:", bad.status, bad.error);
 const other = await req("GET", "/api/agents/research.agentflare.eth/messages", undefined, undefined);
 console.log("no session:", other.status);
+let rr: any;
+for (let i = 0; i < 20 && !rr; i++) { await new Promise((r) => setTimeout(r, 3000)); rr = (await req("GET", `${D}?q=${encodeURIComponent("Re: " + subj)}`, undefined, token)).messages[0]; }
+console.log("reply arrived in demo1:", !!rr, "code (expect none):", rr?.otp_code ?? null);
+for (const [f, id] of [[R, got.id], [D, rr?.id]]) if (id) await req("DELETE", `${f}/${id}`, undefined, token);

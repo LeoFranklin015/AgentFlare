@@ -1,7 +1,11 @@
 // OTP extraction (spec 5.6): 4-8 digit codes or 6-8 char alphanumerics near code words.
 const HINT = /(code|otp|verification|verify|passcode|one[- ]time|pin|confirm)/i;
+/** Drops quoted history ("> " lines, "On … wrote:" and forwarded/original-message trailers) so old codes in replies are ignored. */
+export const stripQuoted = (text: string) =>
+  text.split(/\n[^\n]{0,200}\bwrote:\s*\n|\n-{2,}\s*(?:Original Message|Forwarded message)/i)[0].split("\n").filter((l) => !l.trimStart().startsWith(">")).join("\n");
+
 export function extractOtp(subject: string, text: string): { code: string; confidence: number } | null {
-  const hay = `${subject}\n${text}`.slice(0, 20000);
+  const hay = `${/^\s*(re|fwd?):/i.test(subject) ? "" : subject}\n${stripQuoted(text)}`.slice(0, 20000);
   const cands: { code: string; confidence: number }[] = [];
   const re = /\b([0-9]{4,8}|(?=[A-Z0-9]*[0-9])(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8})\b/g;
   for (const m of hay.matchAll(re)) {
