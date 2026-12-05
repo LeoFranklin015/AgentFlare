@@ -29,6 +29,7 @@ const done = await post("/authorize/complete", { id, tx_hash: hash });
 const code = new URL(done.redirect).searchParams.get("code")!;
 const tok = await j(await fetch(BASE + "/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: reg.client_id, redirect_uri: "http://localhost:9999/cb" }) }));
 token = tok.access_token; console.log("token issued:", !!token);
+(await import("node:fs")).writeFileSync(".secrets/e2e-token.json", JSON.stringify({ token, connection: siwe.connection }), { mode: 0o600 });
 console.log("initialize:", (await rpc("initialize", { protocolVersion: "2025-06-18" })).result?.serverInfo);
 console.log("tools:", (await rpc("tools/list")).result?.tools.map((t: any) => t.name).join(","));
 console.log("whoami before mined:", await call("identity_whoami"));
