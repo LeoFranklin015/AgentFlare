@@ -11,7 +11,7 @@ import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
 import { SendError, sendAsAgent } from "./mail/outbound";
 import { client, gate } from "./gate";
-import { bundler, sessionScope } from "./bundler";
+import { PERMISSIONS_MANAGER, bundler, managerAbi, sessionScope } from "./bundler";
 import { WalletError, checkPermission, getWallet, verifySignature, walletStatus } from "./wallet";
 
 const SESSION_TTL = 12 * 3600, CHAIN = 11155111, CONSENT_TTL = 90 * 86400;
@@ -199,28 +199,55 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     await env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, token), "session", p.address, "", "", now() + SESSION_TTL).run();
     return json({ token, address: p.address, expires_in: SESSION_TTL });
   }
+  if (path === "/api/session/key" && req.method === "POST") {
+    // Sign-in by the browser's JAW session key: the key signs the nonce, and the owner's on-chain approval of its permission proves the account.
+    const { nonce, signature, permission: pm } = (await req.json().catch(() => ({}))) as any;
+    const p = await env.DB.prepare("SELECT * FROM oauth_pending WHERE id = ? AND client_id = 'console' AND expires_at > ?").bind(String(nonce ?? ""), now()).first<any>();
+    if (!p) return json({ error: "expired" }, 400);
+    await env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(p.id).run();
+    let perm: any;
+    try {
+      perm = { account: getAddress(pm.account), spender: getAddress(pm.spender), start: Number(pm.start), end: Number(pm.end), salt: BigInt(pm.salt), calls: (pm.calls as any[]).map((c) => ({ target: getAddress(c.target), selector: c.selector, checker: getAddress(c.checker ?? "0x0000000000000000000000000000000000000000") })), spends: [] };
+    } catch { return json({ error: "bad permission" }, 400); }
+    if (perm.spender.toLowerCase() !== p.address || perm.end <= now()) return json({ error: "session key does not match" }, 403);
+    if (!(await verifySignature(env, p.address, p.message, signature))) return json({ error: "bad signature" }, 403);
+    const approved = await client(env).readContract({ address: PERMISSIONS_MANAGER, abi: managerAbi, functionName: "isApproved", args: [perm] }).catch(() => false);
+    if (!approved) return json({ error: "session not approved on-chain" }, 403);
+    const account = perm.account.toLowerCase(), token = randomToken(32);
+    await env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, token), "session", account, "", "", Math.min(now() + SESSION_TTL, perm.end)).run();
+    return json({ token, address: account, expires_in: SESSION_TTL });
+  }
   if (path === "/api/session/logout" && req.method === "POST") {
     const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
     if (m) await env.DB.prepare("DELETE FROM tokens WHERE token_hash = ? AND kind = 'session'").bind(await hashToken(env, m[1])).run();
     return json({ ok: true });
   }
-  const addr = await session(req, env);
-  if (!addr) return json({ error: "sign in required" }, 401);
   if (path === "/api/jaw/scope" && req.method === "GET") return json(sessionScope());
-  if (path === "/api/bundler" && req.method === "POST") return bundler(req, env, addr);
   if (path === "/api/jaw/topup" && req.method === "POST") {
-    // Gas for the one JAW transaction that grants the session permission; JAW's bundler has no paymaster for it.
+    // Gas for the one JAW transaction that grants the session permission (and deploys the account); JAW's bundler has no paymaster for it.
+    // Connecting proves nothing to the server, so unauthenticated requests are capped per address, per IP and per day.
     if (!env.SPONSOR_KEY) return json({ funded: false });
+    const signed = await session(req, env), b = (await req.json().catch(() => ({}))) as any;
+    let addr: string;
+    try { addr = (signed ?? getAddress(String(b.address ?? ""))).toLowerCase(); } catch { return json({ error: "address required" }, 400); }
     const pc = client(env), account = addr as `0x${string}`;
-    if (((await pc.getCode({ address: account })) ?? "0x") === "0x" || (await pc.getBalance({ address: account })) >= JAW_GRANT_GAS / 10n) return json({ funded: false });
+    if ((await pc.getBalance({ address: account })) >= JAW_GRANT_GAS / 10n) return json({ funded: false });
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS jaw_topups (address TEXT PRIMARY KEY, ts INTEGER NOT NULL)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS jaw_topup_log (k TEXT NOT NULL, ts INTEGER NOT NULL)").run();
     const last = await env.DB.prepare("SELECT ts FROM jaw_topups WHERE address = ?").bind(addr).first<{ ts: number }>();
     if (last && last.ts > now() - 86400) return json({ funded: false });
+    const ip = "ip:" + (req.headers.get("cf-connecting-ip") ?? "unknown");
+    const used = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM jaw_topup_log WHERE k = ?1 AND ts > ?2) ip, (SELECT COUNT(*) FROM jaw_topup_log WHERE ts > ?2) total").bind(ip, now() - 86400).first<{ ip: number; total: number }>();
+    if (!signed && ((used?.ip ?? 0) >= 5 || (used?.total ?? 0) >= 300)) return json({ funded: false });
     await env.DB.prepare("INSERT OR REPLACE INTO jaw_topups (address, ts) VALUES (?, ?)").bind(addr, now()).run();
+    await env.DB.prepare("INSERT INTO jaw_topup_log (k, ts) VALUES (?, ?)").bind(ip, now()).run();
     const sponsor = privateKeyToAccount(env.SPONSOR_KEY as `0x${string}`);
     const hash = await createWalletClient({ account: sponsor, chain: sepolia, transport: http(env.SEPOLIA_RPC_URL) }).sendTransaction({ to: account, value: JAW_GRANT_GAS });
     return json({ funded: true, hash });
   }
+  const addr = await session(req, env);
+  if (!addr) return json({ error: "sign in required" }, 401);
+  if (path === "/api/bundler" && req.method === "POST") return bundler(req, env, addr);
   if (path === "/api/agents" && req.method === "GET") {
     const r = await env.DB.prepare("SELECT name, hostname, created_at FROM agents WHERE lower(owner_address) = ? ORDER BY created_at DESC").bind(addr).all<any>();
     const agents = await Promise.all(r.results.map(async (x) => { const a = (await getAgent(env, x.name))!; const v = await gate(env, a); const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM connections WHERE agent_name = ?1) n, (SELECT COUNT(*) FROM messages WHERE agent_name = ?1 AND direction = 'in' AND read_at IS NULL) u").bind(a.name).first<{ n: number; u: number }>(); return { name: a.name, live: v.ok, connections: n?.n ?? 0, unread: n?.u ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp` }; }));

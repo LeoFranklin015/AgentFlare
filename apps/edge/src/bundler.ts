@@ -30,12 +30,13 @@ export function sessionScope() {
 }
 
 const accountAbi = parseAbi(["function execute(address target, uint256 value, bytes data)", "struct Call { address target; uint256 value; bytes data; }", "function executeBatch(Call[] calls)"]);
-const managerAbi = parseAbi([
+export const managerAbi = parseAbi([
   "struct CallPermission { address target; bytes4 selector; address checker; }",
   "struct SpendLimit { address token; uint160 allowance; uint8 unit; uint16 multiplier; }",
   "struct Permission { address account; address spender; uint48 start; uint48 end; uint256 salt; CallPermission[] calls; SpendLimit[] spends; }",
   "struct Call { address target; uint256 value; bytes data; }",
   "function executeBatch(Permission permission, Call[] calls)",
+  "function isApproved(Permission permission) view returns (bool)",
 ]);
 
 /** True when every call in the user op runs a JAW permission of `owner` through the Permissions Manager, with no value. */
