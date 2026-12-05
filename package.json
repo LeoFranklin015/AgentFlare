@@ -11,8 +11,14 @@
   "license": "ISC",
   "dependencies": {
     "@types/node": "^26.6.11",
+    "postal-mime": "^4.2.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "viem": "^2.58.10"
-  }
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "wrangler": "^4.171.0"
+  },
+  "type": "module"
 }

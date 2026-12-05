@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "limen-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "account_id": "2c9e76ba48d31feb5bdea1f71f64545d",
+  "workers_dev": false,
+  "routes": [{ "pattern": "*.leofranklin.me/*", "zone_name": "leofranklin.me" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "limen", "database_id": "ea184989-f6e2-484f-943f-03d91e308513" }],
+  "vars": {
+    "LIMEN_DOMAIN": "leofranklin.me",
+    "MAIL_DOMAIN": "agents.leofranklin.me",
+    "CONSOLE_HOST": "limen.leofranklin.me",
+    "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
+    "UNIVERSAL_RESOLVER": ""
+  },
+  "observability": { "enabled": true }
+}
