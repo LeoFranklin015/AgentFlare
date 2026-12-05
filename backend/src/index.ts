@@ -1,44 +1,25 @@
-import { hostToName, nameToEmailLocal } from "./ens/names";
-import { type Env, getAgent, json } from "./env";
-import { api } from "./api";
+import { Hono } from "hono";
+import { hostToName } from "./ens/names";
+import { type Env } from "./env";
 import { consoleHtml } from "./console";
 import { handleEmail } from "./mail/inbound";
-import { agentCard, handleMcp } from "./mcp";
-import { authServerMetadata, authorize, bearer, consentApi, protectedResource, register, token } from "./oauth";
+import { CORS, agentHost } from "./routes/agent-host";
+import { api } from "./routes/api";
+import { type AppEnv } from "./types";
 
-const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "authorization,content-type,mcp-protocol-version,mcp-session-id", "access-control-expose-headers": "www-authenticate,mcp-session-id" };
+/** The owner console host: its API, and the console page for every other path. */
+const consoleHost = new Hono<AppEnv>()
+  .options("*", () => new Response(null, { status: 204, headers: CORS }))
+  .route("/", api)
+  .get("*", (c) => c.html(consoleHtml(c.env.REOWN_PROJECT_ID, c.env.JAW_API_KEY)));
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (env.LEGACY_CONSOLE_HOST && url.hostname === env.LEGACY_CONSOLE_HOST) return Response.redirect(`https://${env.CONSOLE_HOST}${url.pathname}${url.search}`, 301);
-    if (url.hostname === env.CONSOLE_HOST) {
-      if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-      if (url.pathname.startsWith("/api/")) return api(req, env, url.pathname);
-      return new Response(consoleHtml(env.REOWN_PROJECT_ID, env.JAW_API_KEY), { headers: { "content-type": "text/html; charset=utf-8" } });
-    }
-    const name = hostToName(url.hostname, env.LIMEN_DOMAIN);
-    if (!name) return fetch(req); // not an agent host (apex, www, ...): pass through to origin
-    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-    const agent = await getAgent(env, name);
-    if (!agent) return json({ error: "not_found", message: `${name} is not a Agentflare agent` }, 404);
-    const p = url.pathname, origin = url.origin;
-    if (p.startsWith("/.well-known/oauth-protected-resource")) return protectedResource(origin);
-    if (p.startsWith("/.well-known/oauth-authorization-server") || p.startsWith("/.well-known/openid-configuration")) return authServerMetadata(origin);
-    if (p === "/.well-known/agent-card.json") return agentCard(env, agent);
-    if (p === "/register" && req.method === "POST") return register(req, env);
-    if (p === "/authorize" && req.method === "GET") return authorize(req, env, agent);
-    if (p.startsWith("/authorize/") && req.method === "POST") return consentApi(req, env, agent, p.slice("/authorize/".length));
-    if (p === "/token" && req.method === "POST") return token(req, env, agent);
-    if (p === "/mcp") {
-      const conn = await bearer(req, env, agent);
-      if (!conn) return json({ error: "invalid_token" }, 401, { ...CORS, "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"` });
-      const r = await handleMcp(req, env, agent, conn);
-      const h = new Headers(r.headers); for (const [k, v] of Object.entries(CORS)) h.set(k, v);
-      return new Response(r.body, { status: r.status, headers: h });
-    }
-    if (p === "/") return json({ agent: agent.name, mcp: `${origin}/mcp`, email: `${nameToEmailLocal(agent.name)}@${env.MAIL_DOMAIN}` });
-    return json({ error: "not_found" }, 404);
+    if (url.hostname === env.CONSOLE_HOST) return consoleHost.fetch(req, env, ctx);
+    if (!hostToName(url.hostname, env.LIMEN_DOMAIN)) return fetch(req);
+    return agentHost.fetch(req, env, ctx);
   },
   async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
     await handleEmail(message, env);
