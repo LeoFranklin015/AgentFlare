@@ -10,6 +10,7 @@ import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
 import { SendError, sendAsAgent } from "./mail/outbound";
 import { client, gate } from "./gate";
+import { bundler, sessionScope } from "./bundler";
 import { WalletError, checkPermission, getWallet, verifySignature, walletStatus } from "./wallet";
 
 const SESSION_TTL = 12 * 3600, CHAIN = 11155111, CONSENT_TTL = 90 * 86400;
@@ -83,11 +84,17 @@ async function listZones(env: Env, addr: string) {
     env.DB.prepare("SELECT name, created_at FROM agents WHERE lower(owner_address) = ?").bind(addr).all<any>(),
     env.DB.prepare("SELECT l.agent_name, SUM(l.verdict = 'ok') ok, SUM(l.verdict = 'refused') refused FROM logs l JOIN agents a ON a.name = l.agent_name WHERE lower(a.owner_address) = ? AND l.ts > ? GROUP BY l.agent_name").bind(addr, now() - DAY).all<any>(),
   ]);
-  const map = new Map<string, { name: string; added_at: number; agents: number; requests: number; refused: number }>();
-  const get = (n: string, t: number) => map.get(n) ?? map.set(n, { name: n, added_at: t, agents: 0, requests: 0, refused: 0 }).get(n)!;
-  for (const x of zs.results) get(x.name, x.added_at);
-  for (const a of ags.results) { const zz = get(parentOf(a.name), a.created_at); zz.agents++; zz.added_at = Math.min(zz.added_at, a.created_at); }
-  for (const r of st.results) { const zz = map.get(parentOf(r.agent_name)); if (zz) { zz.requests += r.ok + r.refused; zz.refused += r.refused; } }
+  type Named = { name: string; requests: number; refused: number };
+  // `imported`: the account owns or operates the name itself; otherwise it only owns agents under it (e.g. a free agentflare.eth name).
+  const map = new Map<string, Named & { added_at: number; agents: number; imported: boolean; names: Named[] }>();
+  const get = (n: string, t: number) => map.get(n) ?? map.set(n, { name: n, added_at: t, agents: 0, requests: 0, refused: 0, imported: false, names: [] }).get(n)!;
+  for (const x of zs.results) get(x.name, x.added_at).imported = true;
+  for (const a of ags.results) { const zz = get(parentOf(a.name), a.created_at); zz.agents++; zz.added_at = Math.min(zz.added_at, a.created_at); zz.names.push({ name: a.name, requests: 0, refused: 0 }); }
+  for (const r of st.results) {
+    const zz = map.get(parentOf(r.agent_name)); if (!zz) continue;
+    zz.requests += r.ok + r.refused; zz.refused += r.refused;
+    const n = zz.names.find((x) => x.name === r.agent_name); if (n) { n.requests += r.ok + r.refused; n.refused += r.refused; }
+  }
   return [...map.values()].sort((a, b) => a.added_at - b.added_at);
 }
 async function zoneView(env: Env, addr: string, zone: { name: string; added_at: number }) {
@@ -158,6 +165,7 @@ async function messages(req: Request, env: Env, a: AgentRow, id?: string): Promi
   return json({ ...rest, text, links: JSON.parse(links ?? "[]"), otp: otp_code ? { code: otp_code, confidence: otp_confidence } : null });
 }
 
+const JAW_GRANT_GAS = 10n ** 14n;
 const JAW_FACTORY = "0x5803c076563C85799989d42Fc00292A8aE52fa9E";
 /** Deploys a signed-in JAW account on Sepolia from its ERC-6492 factory data, paid by the sponsor, so its owner actions skip a deploy in their first user operation. */
 async function deployJawAccount(env: Env, account: string, signature: `0x${string}`) {
@@ -192,6 +200,21 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
   }
   const addr = await session(req, env);
   if (!addr) return json({ error: "sign in required" }, 401);
+  if (path === "/api/jaw/scope" && req.method === "GET") return json(sessionScope());
+  if (path === "/api/bundler" && req.method === "POST") return bundler(req, env, addr);
+  if (path === "/api/jaw/topup" && req.method === "POST") {
+    // Gas for the one JAW transaction that grants the session permission; JAW's bundler has no paymaster for it.
+    if (!env.SPONSOR_KEY) return json({ funded: false });
+    const pc = client(env), account = addr as `0x${string}`;
+    if (((await pc.getCode({ address: account })) ?? "0x") === "0x" || (await pc.getBalance({ address: account })) >= JAW_GRANT_GAS / 10n) return json({ funded: false });
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS jaw_topups (address TEXT PRIMARY KEY, ts INTEGER NOT NULL)").run();
+    const last = await env.DB.prepare("SELECT ts FROM jaw_topups WHERE address = ?").bind(addr).first<{ ts: number }>();
+    if (last && last.ts > now() - 86400) return json({ funded: false });
+    await env.DB.prepare("INSERT OR REPLACE INTO jaw_topups (address, ts) VALUES (?, ?)").bind(addr, now()).run();
+    const sponsor = privateKeyToAccount(env.SPONSOR_KEY as `0x${string}`);
+    const hash = await createWalletClient({ account: sponsor, chain: sepolia, transport: http(env.SEPOLIA_RPC_URL) }).sendTransaction({ to: account, value: JAW_GRANT_GAS });
+    return json({ funded: true, hash });
+  }
   if (path === "/api/agents" && req.method === "GET") {
     const r = await env.DB.prepare("SELECT name, hostname, created_at FROM agents WHERE lower(owner_address) = ? ORDER BY created_at DESC").bind(addr).all<any>();
     const agents = await Promise.all(r.results.map(async (x) => { const a = (await getAgent(env, x.name))!; const v = await gate(env, a); const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM connections WHERE agent_name = ?1) n, (SELECT COUNT(*) FROM messages WHERE agent_name = ?1 AND direction = 'in' AND read_at IS NULL) u").bind(a.name).first<{ n: number; u: number }>(); return { name: a.name, live: v.ok, connections: n?.n ?? 0, unread: n?.u ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp` }; }));

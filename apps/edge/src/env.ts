@@ -4,6 +4,8 @@ export interface Env {
   AGENT_KEY_ENC_KEY: string; TOKEN_PEPPER: string; RESEND_API_KEY: string; JAW_API_KEY: string;
   /** Pays gas for free agentflare.eth claims through the registrar's createAgentFor. */
   SPONSOR_KEY?: string;
+  /** Pimlico bundler and paymaster for owner actions the console's JAW session key sends. */
+  PIMLICO_API_KEY?: string;
 }
 export interface AgentRow { name: string; hostname: string; email_local: string; agent_key_address: `0x${string}`; agent_key_enc: string; owner_address: `0x${string}`; resolver_address: `0x${string}`; created_at: number }
 export const now = () => Math.floor(Date.now() / 1000);
