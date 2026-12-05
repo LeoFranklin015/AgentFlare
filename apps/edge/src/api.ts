@@ -1,14 +1,15 @@
 import { encodeFunctionData, namehash, verifyMessage } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
+import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
 import { contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
-import { type AgentRow, type Env, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
+import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
 import { SendError, sendAsAgent } from "./mail/outbound";
 import { client, gate } from "./gate";
 
-const SESSION_TTL = 12 * 3600;
+const SESSION_TTL = 12 * 3600, CHAIN = 11155111, CONSENT_TTL = 90 * 86400;
 async function session(req: Request, env: Env): Promise<string | null> {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
   if (!m) return null;
@@ -18,12 +19,13 @@ async function session(req: Request, env: Env): Promise<string | null> {
 const ownAgent = async (env: Env, addr: string, name: string) => { const a = await getAgent(env, name); return a && a.owner_address.toLowerCase() === addr ? a : null; };
 
 async function agentView(env: Env, a: AgentRow) {
-  const [records, live, conns, logs, msgs] = await Promise.all([
+  const [records, live, conns, logs, msgs, accounts] = await Promise.all([
     resolveTexts(client(env), a.name, ["agent-status", "agent-context", "agent-endpoint[mcp]", "email"], env.UNIVERSAL_RESOLVER),
     gate(env, a),
     env.DB.prepare("SELECT connection_name, app, consent_tx, confirmed, created_at FROM connections WHERE agent_name = ? ORDER BY created_at DESC").bind(a.name).all<any>(),
     env.DB.prepare("SELECT ts, connection_name, kind, tool, verdict, reason FROM logs WHERE agent_name = ? ORDER BY id DESC LIMIT 50").bind(a.name).all<any>(),
     env.DB.prepare("SELECT COUNT(*) n FROM messages WHERE agent_name = ? AND direction = 'in' AND read_at IS NULL").bind(a.name).first<{ n: number }>(),
+    verifyAccounts(client(env), a.name, CHAIN, env.UNIVERSAL_RESOLVER).catch(() => []),
   ]);
   const connections = await Promise.all(conns.results.map(async (c) => {
     const v = await gate(env, a, c.connection_name);
@@ -32,7 +34,7 @@ async function agentView(env: Env, a: AgentRow) {
   return {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,
     mcp_url: `https://${a.hostname}/mcp`, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`,
-    live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0,
+    live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0, accounts,
   };
 }
 
@@ -169,7 +171,8 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
     const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
     try {
-      const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Limen agent ${name}`).slice(0, 280) });
+      const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
+      const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Limen agent ${name}`).slice(0, 280), consent: { expiresAt, signature } });
       await env.DB.prepare("INSERT OR REPLACE INTO agents_pending (name, owner_address, agent_key_address, agent_key_enc, resolver_address, created_at) VALUES (?,?,?,?,?,?)").bind(name, addr, agentKey, await encryptKey(env, pk), r.resolver, now()).run();
       return json({ name, resolver: r.resolver, agent_key: agentKey, txs: r.txs.map((t) => ({ ...t, from: addr })) });
     } catch (e: any) { return json({ error: `could not build transactions: ${e.shortMessage ?? e.message}` }, 400); }
@@ -223,6 +226,11 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
       case "revoke_app": case "restore_app":
         if (!conn.endsWith(`.${a.name}`)) return json({ error: "connection must be a child of the agent" }, 400);
         data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(conn), "limen-scopes", b.action === "restore_app" ? SCOPES.join(",") : ""] }); break;
+      case "publish_accounts": {
+        const pk = (await decryptKey(env, a.agent_key_enc)) as `0x${string}`, expiresAt = BigInt(now() + CONSENT_TTL);
+        const signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(a.name, CHAIN, CHAIN, a.agent_key_address as `0x${string}`, expiresAt));
+        data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [accountSetters(a.name, CHAIN, a.agent_key_address as `0x${string}`, expiresAt, signature)] }); break;
+      }
       default: return json({ error: "unknown action" }, 400);
     }
     return json({ tx: { from: addr, to: a.resolver_address, data } });

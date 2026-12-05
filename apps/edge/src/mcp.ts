@@ -1,3 +1,4 @@
+import { verifyAccounts } from "../../../packages/ens/accounts";
 import { resolveTexts } from "../../../packages/ens/index";
 import { nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import type { Scope, ToolError } from "../../../packages/shared/index";
@@ -23,11 +24,11 @@ async function runTool(env: Env, agent: AgentRow, origin: string, name: string, 
   const email = `${nameToEmailLocal(agent.name)}@${env.MAIL_DOMAIN}`;
   switch (name) {
     case "identity_whoami":
-      return { name: agent.name, email, mcp_url: `${origin}/mcp`, accounts: [{ chainId: 11155111, account: agent.agent_key_address, role: "agent key (liveness)" }] };
+      return { name: agent.name, email, mcp_url: `${origin}/mcp`, agent_key: agent.agent_key_address, accounts: await verifyAccounts(client(env), agent.name, 11155111, env.UNIVERSAL_RESOLVER) };
     case "identity_verify": {
       const n = String(a?.name ?? "").toLowerCase();
-      const t = await resolveTexts(client(env), n, ["email", "agent-endpoint[mcp]", "agent-context", "agent-status"], env.UNIVERSAL_RESOLVER);
-      return { name: n, resolves: Object.values(t).some((v) => v), email: t.email, endpoints: { mcp: t["agent-endpoint[mcp]"] }, agent_context: t["agent-context"], agent_status: t["agent-status"] };
+      const [t, accounts] = await Promise.all([resolveTexts(client(env), n, ["email", "url", "description", "agent-endpoint[mcp]", "agent-context", "agent-status"], env.UNIVERSAL_RESOLVER), verifyAccounts(client(env), n, 11155111, env.UNIVERSAL_RESOLVER).catch(() => [])]);
+      return { name: n, resolves: Object.values(t).some((v) => v) || accounts.length > 0, email: t.email, url: t.url, description: t.description, endpoints: { mcp: t["agent-endpoint[mcp]"] }, agent_context: t["agent-context"], agent_status: t["agent-status"], accounts, verified_accounts: accounts.filter((x) => x.verified).length, standard: "ENSIP-28 (Draft)" };
     }
     case "inbox_list": {
       const limit = Math.min(50, Math.max(1, Number(a?.limit ?? 20)));

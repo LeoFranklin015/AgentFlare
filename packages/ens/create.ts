@@ -1,4 +1,5 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData, getAddress, keccak256, namehash, toHex, zeroAddress } from "viem";
+import { accountSetters } from "./accounts";
 import { contract, dnsEncode, resolverAbi } from "./index";
 
 // RegistryRolesLib / PermissionedResolverLib role bits
@@ -9,7 +10,7 @@ export const RESOLVER_ADMIN_ROLES = withAdmin(1n << 0n, 1n << 4n, 1n << 8n, 1n <
 
 export interface Tx { label: string; to: Address; data: Hex }
 /** The owner's three creation transactions for <label>.<parent>; the resolver address is predicted by simulating the CREATE2 deploy from the owner. */
-export async function buildCreateTxs(pc: PublicClient, p: { owner: Address; parent: string; label: string; agentKey: Address; mcpUrl: string; email: string; context: string }) {
+export async function buildCreateTxs(pc: PublicClient, p: { owner: Address; parent: string; label: string; agentKey: Address; mcpUrl: string; email: string; context: string; consent?: { expiresAt: bigint; signature: Hex } }) {
   const parentLabels = p.parent.split(".");
   if (parentLabels.length !== 2 || parentLabels[1] !== "eth") throw new Error("parent must be a second-level .eth name");
   const eth = contract("ETHRegistry"), factory = contract("VerifiableFactory"), impl = contract("PermissionedResolverImpl"), userReg = contract("UserRegistryImpl");
@@ -18,7 +19,7 @@ export async function buildCreateTxs(pc: PublicClient, p: { owner: Address; pare
   const expiry = (await pc.readContract({ ...eth, functionName: "findExpiry", args: [parentLabels[0]] } as any).catch(() => 0n)) as bigint;
   const name = `${p.label}.${p.parent}`, node = namehash(name);
   const set = (k: string, v: string) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [node, k, v] });
-  const setters = [set("agent-status", "active"), set("agent-context", p.context), set("agent-endpoint[mcp]", p.mcpUrl), set("email", p.email), encodeFunctionData({ abi: resolverAbi, functionName: "setAddr", args: [node, p.agentKey] })];
+  const setters = [set("agent-status", "active"), set("agent-context", p.context), set("agent-endpoint[mcp]", p.mcpUrl), set("email", p.email), encodeFunctionData({ abi: resolverAbi, functionName: "setAddr", args: [node, p.agentKey] }), ...(p.consent ? accountSetters(name, 11155111, p.agentKey, p.consent.expiresAt, p.consent.signature) : [])];
   const salt = BigInt(keccak256(toHex(`${name}:${Date.now()}:${Math.random()}`)));
   const deployArgs = [impl.address, salt, encodeFunctionData({ abi: impl.abi, functionName: "initialize", args: [p.owner, RESOLVER_ADMIN_ROLES, setters] })];
   const { result } = await pc.simulateContract({ ...factory, functionName: "deployProxy", args: deployArgs, account: p.owner } as any);
