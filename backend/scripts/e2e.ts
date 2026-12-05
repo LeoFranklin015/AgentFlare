@@ -19,8 +19,7 @@ const call = async (name: string, args: unknown = {}) => { const r: any = await 
 console.log("unauth /mcp:", (await fetch(BASE + "/mcp", { method: "POST" })).status);
 const reg = await post("/register", { client_name: "Agentflare E2E", redirect_uris: ["http://localhost:9999/cb"] });
 const verifier = b64u(crypto.randomBytes(32)), challenge = b64u(crypto.createHash("sha256").update(verifier).digest());
-const html = await (await fetch(`${BASE}/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent("http://localhost:9999/cb")}&code_challenge=${challenge}&code_challenge_method=S256&state=xyz`)).text();
-const id = /const id="([^"]+)"/.exec(html)![1];
+const id = new URL((await fetch(`${BASE}/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent("http://localhost:9999/cb")}&code_challenge=${challenge}&code_challenge_method=S256&state=xyz`, { redirect: "manual" })).headers.get("location")!).searchParams.get("id")!;
 const { message } = await post("/authorize/start", { id, address: owner.address, scopes: ["identity:read", "inbox:read", "inbox:send"] });
 const siwe = await post("/authorize/siwe", { id, signature: await owner.signMessage({ message }) });
 console.log("consent tx for", siwe.connection);

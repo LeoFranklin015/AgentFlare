@@ -42,8 +42,7 @@ const saved = process.env.REUSE ? JSON.parse((await import("node:fs")).readFileS
 if (saved) { token = saved.token; console.log("payment only:", JSON.stringify(await call("wallet_send", { to: process.env.TO ?? "hoodiehut.eth", amount_eth: "0.001", memo: "retry" }))); process.exit(0); }
 const reg = await post("/register", { client_name: "Wallet check", redirect_uris: ["http://localhost:9999/cb"] });
 const b64u = (b: Buffer) => b.toString("base64url"), verifier = b64u(crypto.randomBytes(32)), challenge = b64u(crypto.createHash("sha256").update(verifier).digest());
-const html = await (await fetch(`${BASE}/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent("http://localhost:9999/cb")}&code_challenge=${challenge}&code_challenge_method=S256&state=x`)).text();
-const id = /const id="([^"]+)"/.exec(html)![1];
+const id = new URL((await fetch(`${BASE}/authorize?response_type=code&client_id=${reg.client_id}&redirect_uri=${encodeURIComponent("http://localhost:9999/cb")}&code_challenge=${challenge}&code_challenge_method=S256&state=x`, { redirect: "manual" })).headers.get("location")!).searchParams.get("id")!;
 const { message } = await post("/authorize/start", { id, address: owner.address, scopes: ["identity:read", "wallet:read", "wallet:spend"] });
 const siwe = await post("/authorize/siwe", { id, signature: await owner.signMessage({ message }) });
 const hash = await wallet.sendTransaction({ to: siwe.tx.to, data: siwe.tx.data });

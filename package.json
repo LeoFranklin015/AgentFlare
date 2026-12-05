@@ -1,13 +1,15 @@
 {
-  "name": "limen",
+  "name": "agentflare",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "The network layer for AI agents: ENS identity, inbox, wallet and MCP",
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p backend && tsc --noEmit -p tsconfig.json",
+    "build:web": "npm --prefix web run build",
+    "lint:web": "npm --prefix web run lint",
+    "dev": "npm run build:web && wrangler dev -c backend/wrangler.jsonc",
+    "deploy": "npm run build:web && wrangler deploy -c backend/wrangler.jsonc"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
     "@jaw.id/core": "^1.18.0",
@@ -23,5 +25,6 @@
     "vitest": "^3.2.7",
     "wrangler": "^4.171.0"
   },
-  "type": "module"
+  "type": "module",
+  "private": true
 }

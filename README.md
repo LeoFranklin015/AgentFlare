@@ -40,12 +40,12 @@ mail sender ──SMTP──▶ Cloudflare Email Routing ─▶ same Worker     
 
 | Path | What |
 |---|---|
-| `contracts/` | `AgentflareRegistrar` (Foundry), minimal ENSv2 interfaces, Sepolia fork tests |
-| `apps/edge/` | Edge Worker: OAuth, MCP server, gate, inbound/outbound mail, console API and UI |
-| `apps/demo-shop/` | Hoodie Hut: email-OTP signup and orders, web and MCP |
-| `packages/ens/` | ENSv2 reads/writes (viem), ENSIP-28 signing/verification, registrar helpers, generated deployment ABIs |
-| `scripts/` | Step-0 proof, deploys, end-to-end and live checks |
-| `test/` | Unit tests (name mapping, OTP extraction, resource hashing, ENSIP-28) |
+| `backend/` | Edge Worker (Hono on Cloudflare Workers): `routes/` (console API, agent host: OAuth, MCP, consent), `services/`, `ens/` (ENSv2 reads/writes, ENSIP-28, generated ABIs), `mail/`, `db/`, wallet and gate |
+| `backend/shop/` | Hoodie Hut demo shop Worker: email-OTP signup and orders, web and MCP |
+| `backend/scripts/` | Step-0 proof, deploys, end-to-end and live checks (`CONSOLE_URL` / `AGENT_URL` override the target) |
+| `backend/test/` | Unit and route tests (name mapping, OTP extraction, resource hashing, ENSIP-28, host routing) |
+| `web/` | Owner console and OAuth consent page: Next.js App Router, Tailwind, shadcn/ui, JAW SDK. Static export served by the Worker |
+| `contracts/` | `AgentflareRegistrar` and `ENSProxyChecker` (Foundry), minimal ENSv2 interfaces, Sepolia fork tests |
 
 ## AgentflareRegistrar
 
@@ -66,8 +66,8 @@ Fork tests run against the live Sepolia ENSv2 contracts and the real `agentflare
 cd contracts
 forge install foundry-rs/forge-std --no-git
 SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
-PARENT_REGISTRY=<agentflare.eth UserRegistry> PARENT_OWNER=<its owner> \
-FACTORY=<VerifiableFactory> RESOLVER_IMPL=<PermissionedResolverImpl> forge test
+PARENT_REGISTRY=0x4bc6e60Eb135bE8A29009c7990136916fd3cc931 PARENT_OWNER=0xE08224B2CfaF4f27E2DC7cB3f6B99AcC68Cf06c0 \
+FACTORY=0xDa70306C98E97eCe36F997a21368e53298572991 RESOLVER_IMPL=0x115eb53F0c60696633855F90b138178Fb40b2b2C forge test
 ```
 
 ## ENS records and roles
@@ -106,17 +106,19 @@ Every agent host also serves a public agent card at `/.well-known/agent-card.jso
 Requirements: Node 22, Foundry, a Cloudflare account (Free works), a Resend key for the mail domain, a Sepolia key with test ETH.
 
 ```sh
-npm install
-npx vitest run                                   # unit tests
-ENSV2_DEPLOYMENTS=<contracts-v2>/contracts/deployments/sepolia npx tsx scripts/gen-deployments.ts   # ENSv2 Sepolia ABIs/addresses
-PARENT=agentflare.eth npx tsx scripts/parent-registry.ts  # parent's UserRegistry (setParent + setSubregistry)
-SEPOLIA_TEST_PRIVATE_KEY=... npx tsx scripts/step0.ts            # register a parent, prove revoke
-SEPOLIA_TEST_PRIVATE_KEY=... npx tsx scripts/deploy-registrar.ts # deploy + grant registrar roles
-cd apps/edge && npx wrangler deploy              # edge (secrets via `wrangler secret put`)
-cd apps/demo-shop && npx wrangler deploy         # shop
+npm install && npm --prefix web install
+npm test                                         # backend unit and route tests
+npm run typecheck                                # backend + scripts
+npm run build:web                                # Next.js static export to web/out
+ENSV2_DEPLOYMENTS=<contracts-v2>/contracts/deployments/sepolia npx tsx backend/scripts/gen-deployments.ts   # ENSv2 Sepolia ABIs/addresses
+PARENT=agentflare.eth npx tsx backend/scripts/parent-registry.ts  # parent's UserRegistry (setParent + setSubregistry)
+SEPOLIA_TEST_PRIVATE_KEY=... npx tsx backend/scripts/step0.ts            # register a parent, prove revoke
+SEPOLIA_TEST_PRIVATE_KEY=... npx tsx backend/scripts/deploy-registrar.ts # deploy + grant registrar roles
+npm run deploy                                   # builds web/, deploys the edge Worker with it (secrets via `wrangler secret put`)
+cd backend/shop && npx wrangler deploy           # shop
 ```
 
-Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, `AGENT_KEY_ENC_KEY`, `TOKEN_PEPPER`, `JAW_API_KEY`) are Worker secrets and never committed.
+Edge configuration is in `backend/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, `AGENT_KEY_ENC_KEY`, `TOKEN_PEPPER`, `JAW_API_KEY`, `SPONSOR_KEY`, `PIMLICO_API_KEY`) are Worker secrets and never committed.
 
 ## Cuts and notes
 
