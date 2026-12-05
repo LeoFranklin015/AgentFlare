@@ -267,6 +267,14 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     } catch (e: any) { return json({ error: `could not build transactions: ${e.shortMessage ?? e.message}` }, 400); }
   }
   // Free first name: the sponsor pays gas and the registrar creates the agent for the signed-in account.
+  if (path === "/api/names/check" && req.method === "GET") {
+    const name = String(new URL(req.url).searchParams.get("name") ?? "").toLowerCase().trim(), dot = name.indexOf(".");
+    const label = name.slice(0, dot), parent = name.slice(dot + 1);
+    if (dot < 1 || !isValidLabel(label)) return json({ name, available: false, reason: "Use lowercase letters, numbers and single hyphens" });
+    const [owner, row] = await Promise.all([findOwner(client(env), name, env.UNIVERSAL_RESOLVER), getAgent(env, name)]);
+    if (owner || row) return json({ name, available: false, reason: `${name} is taken` });
+    return json({ name, available: true, parent });
+  }
   if (path === "/api/agents/claim" && req.method === "POST") {
     const parent = "agentflare.eth", reg = registrarFor(parent), pc = client(env);
     if (!reg?.sponsor || !env.SPONSOR_KEY) return json({ error: "Free names are not available right now" }, 503);
