@@ -1,0 +1,12 @@
+import { privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
+const B = "https://limen.leofranklin.me", raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim();
+const o = privateKeyToAccount((raw.startsWith("0x") ? raw : `0x${raw}`) as Hex);
+const post = async (p: string, b: unknown, t?: string) => (await fetch(B + p, { method: "POST", headers: { "content-type": "application/json", ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(b) })).json() as any;
+const n = await post("/api/session/nonce", { address: o.address });
+const s = await post("/api/session/verify", { nonce: n.nonce, signature: await o.signMessage({ message: n.message }) });
+const get = async (p: string) => (await fetch(B + p, { headers: { authorization: `Bearer ${s.token}` } })).json() as any;
+console.log("agents:", JSON.stringify((await get("/api/agents")).agents));
+const a = await get("/api/agents/research.agentflare.eth");
+console.log("live:", a.live, "records:", JSON.stringify(a.records), "\nconnections:", JSON.stringify(a.connections.map((c: any) => [c.connection_name, c.status, c.scopes.length])), "\nlogs:", a.logs.length, "msgs:", a.messages.length);
+console.log("tx:", JSON.stringify(await post("/api/agents/research.agentflare.eth/tx", { action: "revoke_agent" }, s.token)).slice(0, 120));

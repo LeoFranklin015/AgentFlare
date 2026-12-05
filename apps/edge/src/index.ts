@@ -1,5 +1,7 @@
 import { hostToName, nameToEmailLocal } from "../../../packages/ens/names";
 import { type Env, getAgent, json } from "./env";
+import { api } from "./api";
+import { consoleHtml } from "./console";
 import { handleEmail } from "./mail/inbound";
 import { handleMcp } from "./mcp";
 import { authServerMetadata, authorize, bearer, consentApi, protectedResource, register, token } from "./oauth";
@@ -9,6 +11,11 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (url.hostname === env.CONSOLE_HOST) {
+      if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+      if (url.pathname.startsWith("/api/")) return api(req, env, url.pathname);
+      return new Response(consoleHtml(), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
     const name = hostToName(url.hostname, env.LIMEN_DOMAIN);
     if (!name) return fetch(req); // not an agent host (apex, www, ...): pass through to origin
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
