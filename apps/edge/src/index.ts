@@ -11,6 +11,7 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (env.LEGACY_CONSOLE_HOST && url.hostname === env.LEGACY_CONSOLE_HOST) return Response.redirect(`https://${env.CONSOLE_HOST}${url.pathname}${url.search}`, 301);
     if (url.hostname === env.CONSOLE_HOST) {
       if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
       if (url.pathname.startsWith("/api/")) return api(req, env, url.pathname);
@@ -20,7 +21,7 @@ export default {
     if (!name) return fetch(req); // not an agent host (apex, www, ...): pass through to origin
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const agent = await getAgent(env, name);
-    if (!agent) return json({ error: "not_found", message: `${name} is not a Limen agent` }, 404);
+    if (!agent) return json({ error: "not_found", message: `${name} is not a Agentflare agent` }, 404);
     const p = url.pathname, origin = url.origin;
     if (p.startsWith("/.well-known/oauth-protected-resource")) return protectedResource(origin);
     if (p.startsWith("/.well-known/oauth-authorization-server") || p.startsWith("/.well-known/openid-configuration")) return authServerMetadata(origin);

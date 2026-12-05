@@ -40,5 +40,5 @@ export async function gate(env: Env, agent: AgentRow, connectionName?: string): 
     if (rc.status !== "success") return { ok: false, error: "app_revoked", reason: "consent transaction reverted" };
     return { ok: false, error: "connection_pending", reason: "consent confirmed; records visible from the next block" };
   }
-  return { ok: false, error: "app_revoked", reason: "limen-scopes is empty for this connection" };
+  return { ok: false, error: "app_revoked", reason: "agentflare-scopes is empty for this connection" };
 }

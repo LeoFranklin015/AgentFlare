@@ -22,21 +22,22 @@ export const universalResolver = (override?: string) => ({ address: getAddress(o
 
 export interface GateReads { block: bigint; resolverOnChain: Address | null; agentKeyLive: boolean; scopes: string | null }
 
-/** One multicall: the agent's resolver per UniversalResolverV2, the agent-status role, and (optionally) a connection's limen-scopes. */
+export const SCOPES_KEY = "agentflare-scopes", APP_KEY = "agentflare-app", LEGACY_SCOPES_KEY = "limen-scopes";
+/** One multicall: the agent's resolver per UniversalResolverV2, the agent-status role, and (optionally) a connection's scopes (current key, then the legacy key). */
 export async function readGate(pc: PublicClient, p: { urOverride?: string; agentName: string; resolver: Address; agentKey: Address; connectionName?: string; block: bigint }): Promise<GateReads> {
   const ur = universalResolver(p.urOverride);
   const contracts: any[] = [
     { ...ur, functionName: "findResolver", args: [dnsEncode(p.agentName)] },
     { address: p.resolver, abi: resolverAbi, functionName: "hasRoles", args: [textResource(p.agentName, "agent-status"), ROLE_SET_TEXT, p.agentKey] },
   ];
-  if (p.connectionName) contracts.push({ address: p.resolver, abi: resolverAbi, functionName: "text", args: [namehash(p.connectionName), "limen-scopes"] });
+  if (p.connectionName) for (const k of [SCOPES_KEY, LEGACY_SCOPES_KEY]) contracts.push({ address: p.resolver, abi: resolverAbi, functionName: "text", args: [namehash(p.connectionName), k] });
   const r = await pc.multicall({ contracts, allowFailure: true, blockNumber: p.block });
   const found = r[0].status === "success" ? getAddress((r[0].result as any)[0]) : null;
   return {
     block: p.block,
     resolverOnChain: found && found !== zeroAddress ? found : null,
     agentKeyLive: r[1].status === "success" && r[1].result === true,
-    scopes: p.connectionName ? (r[2].status === "success" ? (r[2].result as string) : null) : null,
+    scopes: p.connectionName ? ([r[2], r[3]].map((x) => (x.status === "success" ? (x.result as string) : "")).find(Boolean) ?? (r[2].status === "success" ? "" : null)) : null,
   };
 }
 
@@ -62,6 +63,6 @@ export async function findOwner(pc: PublicClient, name: string, urOverride?: str
 
 export const encodeConnectionRecords = (connectionName: string, scopes: string, app: string): Hex =>
   encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [[
-    encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(connectionName), "limen-scopes", scopes] }),
-    encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(connectionName), "limen-app", app] }),
+    encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(connectionName), SCOPES_KEY, scopes] }),
+    encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(connectionName), APP_KEY, app] }),
   ]] });

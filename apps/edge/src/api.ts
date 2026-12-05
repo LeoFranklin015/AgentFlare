@@ -2,7 +2,7 @@ import { encodeFunctionData, namehash, verifyMessage } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildCreateTxs, buildResumeTxs } from "../../../packages/ens/create";
 import { accountSetters, consentTypedData, verifyAccounts } from "../../../packages/ens/accounts";
-import { contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
+import { LEGACY_SCOPES_KEY, SCOPES_KEY, contract, dnsEncode, findOwner, readGate, resolveTexts, resolverAbi, universalResolver } from "../../../packages/ens/index";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../../../packages/ens/names";
 import { SCOPES } from "../../../packages/shared/index";
 import { type AgentRow, type Env, decryptKey, encryptKey, getAgent, hashToken, json, log, now, randomToken } from "./env";
@@ -126,7 +126,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const { address } = (await req.json().catch(() => ({}))) as any;
     if (!/^0x[0-9a-fA-F]{40}$/.test(address ?? "")) return json({ error: "address required" }, 400);
     const host = new URL(req.url).host, nonce = randomToken(12);
-    const message = `${host} wants you to sign in with your Ethereum account:\n${address.toLowerCase()}\n\nSign in to the Limen console.\n\nURI: https://${host}\nVersion: 1\nChain ID: 11155111\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
+    const message = `${host} wants you to sign in with your Ethereum account:\n${address.toLowerCase()}\n\nSign in to the Agentflare console.\n\nURI: https://${host}\nVersion: 1\nChain ID: 11155111\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
     await env.DB.prepare("INSERT INTO oauth_pending (id, agent_name, client_id, redirect_uri, code_challenge, scopes, address, message, expires_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(nonce, "", "console", "", "", "", address.toLowerCase(), message, now() + 600).run();
     return json({ nonce, message });
   }
@@ -172,7 +172,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     const pk = generatePrivateKey(), agentKey = privateKeyToAccount(pk).address;
     try {
       const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
-      const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Limen agent ${name}`).slice(0, 280), consent: { expiresAt, signature } });
+      const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Agentflare agent ${name}`).slice(0, 280), consent: { expiresAt, signature } });
       await env.DB.prepare("INSERT OR REPLACE INTO agents_pending (name, owner_address, agent_key_address, agent_key_enc, resolver_address, created_at) VALUES (?,?,?,?,?,?)").bind(name, addr, agentKey, await encryptKey(env, pk), r.resolver, now()).run();
       return json({ name, resolver: r.resolver, agent_key: agentKey, txs: r.txs.map((t) => ({ ...t, from: addr })) });
     } catch (e: any) { return json({ error: `could not build transactions: ${e.shortMessage ?? e.message}` }, 400); }
@@ -225,7 +225,7 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
         data = encodeFunctionData({ abi: resolverAbi, functionName: "authorizeTextRoles", args: [dnsEncode(a.name), "agent-status", a.agent_key_address, b.action === "restore_agent"] }); break;
       case "revoke_app": case "restore_app":
         if (!conn.endsWith(`.${a.name}`)) return json({ error: "connection must be a child of the agent" }, 400);
-        data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(conn), "limen-scopes", b.action === "restore_app" ? SCOPES.join(",") : ""] }); break;
+        data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [[SCOPES_KEY, LEGACY_SCOPES_KEY].map((k, i) => encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [namehash(conn), k, b.action === "restore_app" && i === 0 ? SCOPES.join(",") : ""] }))] }); break;
       case "publish_accounts": {
         const pk = (await decryptKey(env, a.agent_key_enc)) as `0x${string}`, expiresAt = BigInt(now() + CONSENT_TTL);
         const signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(a.name, CHAIN, CHAIN, a.agent_key_address as `0x${string}`, expiresAt));

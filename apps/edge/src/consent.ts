@@ -1,7 +1,7 @@
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export function consentPage(p: { id: string; agent: string; app: string; connection: string; scopes: string[]; host: string }) {
   const boxes = p.scopes.map((s) => `<label><input type="checkbox" name="scope" value="${esc(s)}" checked> <code>${esc(s)}</code></label>`).join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ${esc(p.app)} · Limen</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize ${esc(p.app)} · Agentflare</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;background:#f4f5f7;color:#1d1f23;margin:0;display:grid;place-items:center;min-height:100vh}
 .card{background:#fff;border:1px solid #dcdfe4;border-radius:8px;max-width:440px;width:100%;padding:28px}h1{font-size:18px;margin:0 0 4px}
 .muted{color:#5f6672;font-size:13px}label{display:block;margin:6px 0}code{background:#f0f1f3;padding:1px 5px;border-radius:4px;font-size:13px}

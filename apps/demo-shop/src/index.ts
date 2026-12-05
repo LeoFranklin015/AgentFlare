@@ -1,6 +1,6 @@
 // Fictional demo shop. Usable by humans (web form) and by agents (authless MCP at /mcp).
 interface Env { DB: D1Database; RESEND_API_KEY: string; FROM: string }
-const CATALOG = [{ id: "hoodie", name: "Limen Hoodie", price: "0.00 (demo)" }, { id: "mug", name: "ENS Mug", price: "0.00 (demo)" }];
+const CATALOG = [{ id: "hoodie", name: "Agentflare Hoodie", price: "0.00 (demo)" }, { id: "mug", name: "ENS Mug", price: "0.00 (demo)" }];
 const now = () => Math.floor(Date.now() / 1000);
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type,authorization,mcp-protocol-version", "access-control-allow-methods": "GET,POST,OPTIONS" } });
 const validEmail = (e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
@@ -68,7 +68,7 @@ form{margin:18px 0;padding:16px;border:1px solid #e3d8c6;border-radius:6px;backg
 <h1>Hoodie Hut</h1><p><span class="tag">FICTIONAL DEMO</span> Nothing ships, nothing is charged. Agents can use the MCP endpoint <code>/mcp</code>.</p>
 <form data-a="signup"><b>1. Sign up</b><br><input name="email" placeholder="you@example.com" size="34"><button>Email me a code</button></form>
 <form data-a="verify"><b>2. Verify</b><br><input name="email" placeholder="email" size="22"><input name="code" placeholder="123456" size="8"><button>Verify</button></form>
-<form data-a="order"><b>3. Order</b><br><input name="email" placeholder="email" size="22"><select name="item"><option value="hoodie">Limen Hoodie</option><option value="mug">ENS Mug</option></select><select name="size"><option>M</option><option>L</option><option>S</option></select><button>Place order</button></form>
+<form data-a="order"><b>3. Order</b><br><input name="email" placeholder="email" size="22"><select name="item"><option value="hoodie">Agentflare Hoodie</option><option value="mug">ENS Mug</option></select><select name="size"><option>M</option><option>L</option><option>S</option></select><button>Place order</button></form>
 <div id="out"></div><script>document.querySelectorAll('form').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/'+f.dataset.a,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(f)))});document.getElementById('out').textContent=JSON.stringify(await r.json(),null,2)})</script></body></html>`;
 
 export default {

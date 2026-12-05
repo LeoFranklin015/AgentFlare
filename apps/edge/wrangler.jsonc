@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "limen-edge",
+  "name": "agentflare-edge",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -11,7 +11,8 @@
   "vars": {
     "LIMEN_DOMAIN": "leofranklin.me",
     "MAIL_DOMAIN": "agents.leofranklin.me",
-    "CONSOLE_HOST": "limen.leofranklin.me",
+    "CONSOLE_HOST": "agentflare.leofranklin.me",
+    "LEGACY_CONSOLE_HOST": "limen.leofranklin.me",
     "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
     "UNIVERSAL_RESOLVER": ""
   },

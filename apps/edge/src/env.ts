@@ -1,6 +1,6 @@
 export interface Env {
   DB: D1Database;
-  LIMEN_DOMAIN: string; MAIL_DOMAIN: string; CONSOLE_HOST: string; SEPOLIA_RPC_URL: string; UNIVERSAL_RESOLVER: string;
+  LIMEN_DOMAIN: string; MAIL_DOMAIN: string; CONSOLE_HOST: string; LEGACY_CONSOLE_HOST?: string; SEPOLIA_RPC_URL: string; UNIVERSAL_RESOLVER: string;
   AGENT_KEY_ENC_KEY: string; TOKEN_PEPPER: string; RESEND_API_KEY: string;
 }
 export interface AgentRow { name: string; hostname: string; email_local: string; agent_key_address: `0x${string}`; agent_key_enc: string; owner_address: `0x${string}`; resolver_address: `0x${string}`; created_at: number }
