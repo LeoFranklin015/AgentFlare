@@ -1,8 +1,10 @@
+/** Agentflare mark: an orange tile with a white gateway. */
 export function Logo({ size = 26 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="8" className="fill-primary" />
-      <path d="M9 22 16 8l7 14M12 17h8" fill="none" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="stroke-primary-foreground" />
+      <rect x="2" y="2" width="28" height="28" rx="6" className="fill-brand" />
+      <path d="M9 25V11h14v14" fill="none" stroke="#fff" strokeWidth="3" />
+      <path d="M6.5 9h19" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
 }

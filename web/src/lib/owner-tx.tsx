@@ -1,8 +1,9 @@
 "use client";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "./api";
 import { errorText } from "./format";
 import { useAuth } from "./auth";
@@ -54,18 +55,20 @@ export function OwnerTxProvider({ children }: { children: ReactNode }) {
     <OwnerTxContext.Provider value={{ send, action }}>
       {children}
       <Dialog open={open} onOpenChange={(o) => !o && close(false)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Enable agent sessions</DialogTitle>
-            <DialogDescription>
-              Approve once in JAW and this browser can create and manage your agents for 30 days without another prompt.
-              The approval only covers Agentflare&apos;s ENS calls for your names, and Agentflare pays the gas.
+        <DialogContent className="max-w-[440px] gap-0 rounded-[14px] px-8 pt-9 pb-7 text-center sm:max-w-[440px]">
+          <div className="flex justify-center"><Logo size={56} /></div>
+          <DialogHeader className="items-center">
+            <DialogTitle className="mt-4 mb-2.5 text-2xl font-semibold">Enable agent sessions</DialogTitle>
+            <DialogDescription className="text-[15px] leading-normal text-muted-foreground">
+              Approve once in JAW to create, switch and renew your agents without wallet prompts. Agentflare covers the gas.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => close(false)}>Cancel</Button>
-            <Button onClick={() => close(true)}>Continue in JAW</Button>
-          </DialogFooter>
+          <ul className="mx-auto mt-3.5 mb-5.5 max-w-80 list-disc pl-5 text-left text-[13px] leading-[1.7] text-muted-foreground">
+            <li>Only Agentflare&apos;s ENS actions on names you own</li>
+            <li>Can&apos;t move your funds or tokens</li>
+            <li>Lasts 30 days; logging out deletes it from this browser</li>
+          </ul>
+          <Button size="lg" className="h-12 w-full text-[15px]" autoFocus onClick={() => close(true)}>Enable sessions</Button>
         </DialogContent>
       </Dialog>
     </OwnerTxContext.Provider>

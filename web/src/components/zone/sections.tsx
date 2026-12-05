@@ -26,7 +26,7 @@ function Tiles({ z }: { z: Zone }) {
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       <Stat label="Agents live" value={`${z.agents.filter((a) => a.live).length}/${z.agents.length}`} />
       <Stat label="Requests (24h)" value={t.requests} />
-      <Stat label="Blocked (24h)" value={t.refused} />
+      <Stat label="Blocked (24h)" value={t.refused} bad={t.refused > 0} />
       <Stat label="Mail (24h)" value={t.mail} />
     </div>
   );
@@ -41,13 +41,13 @@ function Traffic({ z }: { z: Zone }) {
   );
 }
 
-function Details({ z }: { z: Zone }) {
+function Details({ z, stacked }: { z: Zone; stacked?: boolean }) {
   const zoneHost = z.name.replace(/\.eth$/, "").replaceAll(".", "-");
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Name details</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Name details</CardTitle></CardHeader>
       <CardContent>
-        <KeyValues rows={[
+        <KeyValues stacked={stacked} rows={[
           ["Owner", z.owner, z.owner ?? undefined], ["Your role", z.role], ["Subregistry", z.subregistry, z.subregistry ?? undefined],
           ["Universal resolver", z.universal_resolver], ["Expires", z.expiry ? new Date(z.expiry * 1000).toLocaleDateString() : "—"],
           ["Agent endpoint", `https://<agent>--${zoneHost}.${z.edge_domain}/mcp`], ["Agent email", `<agent>.${zoneHost}@${z.mail_domain}`],
@@ -58,18 +58,29 @@ function Details({ z }: { z: Zone }) {
 }
 
 export function Overview({ z }: { z: Zone }) {
+  const actions: [string, string][] = [["Create agent", href.create(z.name)], ["Read agent email", href.zone(z.name, "email")], ["Review connected apps", href.zone(z.name, "apps")], ["Security events", href.zone(z.name, "security")]];
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-4">
       <Tiles z={z} />
-      <Traffic z={z} />
-      <Card className="py-0">
-        <div className="flex items-center justify-between border-b p-4">
-          <h3 className="font-medium">Agents</h3>
-          <Button size="sm" asChild><Link href={href.create(z.name)}>Create agent</Link></Button>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid min-w-0 gap-4">
+          <Traffic z={z} />
+          <Card className="py-0">
+            <div className="flex items-center justify-between border-b border-border-soft px-5 py-3.5">
+              <h3 className="text-[15px] font-semibold">Agents</h3>
+              <Button size="sm" asChild><Link href={href.create(z.name)}>Create agent</Link></Button>
+            </div>
+            <AgentsTable agents={z.agents.slice(0, 5)} />
+          </Card>
         </div>
-        <AgentsTable agents={z.agents.slice(0, 5)} />
-      </Card>
-      <Details z={z} />
+        <div className="grid gap-4">
+          <Card className="gap-2 px-5">
+            <h3 className="text-[15px] font-semibold">Quick actions</h3>
+            {actions.map(([t, to]) => <Link key={t} href={to} className="border-b border-border-soft py-1.5 text-sm text-primary last:border-b-0 hover:underline">{t}</Link>)}
+          </Card>
+          <Details z={z} stacked />
+        </div>
+      </div>
     </div>
   );
 }
