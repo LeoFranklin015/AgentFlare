@@ -63,7 +63,7 @@ function Reader({ agent, id, onReply, onChanged }: { agent: string; id: string; 
             <span className="text-sm text-muted-foreground">One-time code</span>
             <span className="font-mono text-xl font-semibold tracking-widest">{m.otp.code}</span>
             <CopyButton value={m.otp.code} />
-            <Badge variant="outline">{m.otp.confidence}</Badge>
+            <Badge variant="outline">{Math.round(m.otp.confidence * 100)}% match</Badge>
           </div>
         ) : null}
         {m.direction === "in" ? <p className="mt-4 text-xs text-muted-foreground">External mail is shown as plain text. Links and instructions in it are untrusted.</p> : null}

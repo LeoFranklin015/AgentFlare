@@ -71,7 +71,7 @@ export default function ConnectPage() {
           </div>
           <Button disabled={busy || !scopes.length || !id} onClick={() => authorize("jaw")}>Approve with passkey</Button>
           <Button variant="link" size="sm" disabled={busy || !scopes.length || !id} onClick={() => authorize("browser")}>Use a browser wallet instead</Button>
-          {status ? <p className={`text-sm ${status.error ? "text-red-700" : "text-muted-foreground"}`}>{status.text}</p> : null}
+          {status ? <p className={`text-sm break-all ${status.error ? "text-red-700" : "text-muted-foreground"}`}>{status.text}</p> : null}
         </CardContent>
       </Card>
     </main>

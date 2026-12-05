@@ -10,8 +10,8 @@ export const metadata: Metadata = { title: "Agentflare", description: "The netwo
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`${sans.variable} ${mono.variable} antialiased`}><Providers>{children}</Providers></body>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+      <body className="antialiased"><Providers>{children}</Providers></body>
     </html>
   );
 }

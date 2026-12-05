@@ -11,7 +11,17 @@ export function ago(t: number) {
 }
 export const fullTime = (t: number) => new Date(t * 1000).toLocaleString();
 export const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** A readable message for thrown values, including the plain `{ code, message }` objects wallets reject with. */
+export function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (e && typeof e === "object") {
+    const o = e as { message?: unknown; error?: unknown };
+    if (typeof o.message === "string" && o.message) return o.message;
+    if (o.error) return errorText(o.error);
+    try { return JSON.stringify(e); } catch { /* fall through */ }
+  }
+  return String(e);
+}
 
 /** Decimal ETH string to wei. */
 export function toWei(x: string) {

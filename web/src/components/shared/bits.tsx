@@ -73,7 +73,7 @@ export function HourlyChart({ hourly }: { hourly: { h: number; ok: number; refus
   return (
     <div className="flex h-32 items-end gap-1">
       {hourly.map((h) => (
-        <div key={h.h} className="flex flex-1 flex-col justify-end" title={`${new Date(h.h * 1000).getHours()}:00 · ${h.ok} allowed, ${h.refused} refused`}>
+        <div key={h.h} className="flex h-full flex-1 flex-col justify-end" title={`${new Date(h.h * 1000).getHours()}:00 · ${h.ok} allowed, ${h.refused} refused`}>
           <div className="rounded-t-sm bg-red-500/80" style={{ height: `${(h.refused / max) * 100}%` }} />
           <div className="bg-primary/80" style={{ height: `${(h.ok / max) * 100}%`, minHeight: h.ok ? 2 : 0 }} />
         </div>
