@@ -249,26 +249,31 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
   }
   if (path === "/api/zones" && req.method === "GET") return json({ address: addr, zones: await listZones(env, addr) });
   if (path === "/api/zones/inspect" && req.method === "POST") {
-    const name = String(((await req.json().catch(() => ({}))) as any).name ?? "").toLowerCase().trim();
+    const ib = (await req.json().catch(() => ({}))) as any;
+    const name = String(ib.name ?? "").toLowerCase().trim();
     if (!/^[a-z0-9-]+\.eth$/.test(name)) return json({ error: "Enter a second-level ENS name like example.eth" }, 400);
-    const a = await nameAccess(env, name, addr);
+    // `as`: the owner wallet connected for delegation, when it is not the signed-in account.
+    const who = /^0x[0-9a-fA-F]{40}$/.test(String(ib.as ?? "")) ? String(ib.as).toLowerCase() : addr;
+    const a = await nameAccess(env, name, who), mine = who === addr ? a : await nameAccess(env, name, addr);
     if (!a.owner) return json({ error: `${name} is not registered in ENSv2 on Sepolia` }, 404);
     const pc = client(env);
     const expiry = Number(await pc.readContract({ ...contract("ETHRegistry"), functionName: "findExpiry", args: [name.split(".")[0]] } as any).catch(() => 0));
-    const canDelegate = a.owned && !!a.sub && (await hasRootRoles(pc, a.sub, OPERATOR_BITMAP << 128n, addr));
+    const canDelegate = a.owned && !!a.sub && (await hasRootRoles(pc, a.sub, OPERATOR_BITMAP << 128n, who));
     const imported = !!(await env.DB.prepare("SELECT 1 FROM zones WHERE name = ? AND owner_address = ?").bind(name, addr).first());
-    return json({ name, owner: a.owner, owned: a.owned, operator: a.operator, subregistry: a.sub, expiry, can_delegate: canDelegate, imported });
+    return json({ name, owner: a.owner, owned: a.owned, operator: mine.operator, subregistry: a.sub, expiry, can_delegate: canDelegate, imported });
   }
   if (path === "/api/zones/operator" && req.method === "POST") {
     const b = (await req.json().catch(() => ({}))) as any;
-    const name = String(b.name ?? "").toLowerCase().trim(), operator = String(b.operator ?? "");
+    // `owner`: the owner wallet signs the grant; the operator defaults to the signed-in (passkey) account.
+    const owner = /^0x[0-9a-fA-F]{40}$/.test(String(b.owner ?? "")) ? String(b.owner).toLowerCase() : addr;
+    const name = String(b.name ?? "").toLowerCase().trim(), operator = String(b.operator ?? (owner !== addr ? addr : ""));
     if (!/^0x[0-9a-fA-F]{40}$/.test(operator)) return json({ error: "Operator must be an Ethereum address" }, 400);
-    if (operator.toLowerCase() === addr) return json({ error: "That is the wallet you are signed in with" }, 400);
-    const a = await nameAccess(env, name, addr);
+    if (operator.toLowerCase() === owner) return json({ error: "The operator must be a different account from the owner" }, 400);
+    const a = await nameAccess(env, name, owner);
     if (!a.owned) return json({ error: `Only the owner of ${name} can change its operators` }, 403);
     if (!a.sub) return json({ error: `${name} has no subname registry, so there is nothing to delegate` }, 409);
     const fn = b.revoke ? "revokeRootRoles" : "grantRootRoles";
-    return json({ tx: { from: addr, to: a.sub, data: encodeFunctionData({ abi: contract("UserRegistryImpl").abi, functionName: fn, args: [OPERATOR_BITMAP, operator] } as any) }, roles: OPERATOR_BITMAP.toString() });
+    return json({ tx: { from: owner, to: a.sub, data: encodeFunctionData({ abi: contract("UserRegistryImpl").abi, functionName: fn, args: [OPERATOR_BITMAP, operator] } as any) }, roles: OPERATOR_BITMAP.toString() });
   }
   if (path === "/api/zones" && req.method === "POST") {
     const b = (await req.json().catch(() => ({}))) as any;
