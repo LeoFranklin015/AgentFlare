@@ -1,0 +1,10 @@
+{
+  "name": "limen-demo-shop",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "account_id": "2c9e76ba48d31feb5bdea1f71f64545d",
+  "workers_dev": false,
+  "routes": [{ "pattern": "shop.leofranklin.me/*", "zone_name": "leofranklin.me" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "limen-shop", "database_id": "4f2e676f-682c-4f3c-96a5-bf751ff6c903" }],
+  "vars": { "FROM": "Hoodie Hut (demo) <shop@agents.leofranklin.me>" }
+}
