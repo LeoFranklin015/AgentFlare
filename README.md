@@ -18,7 +18,8 @@ Agentflare sits in front of an AI agent the way Cloudflare sits in front of a do
 3. **Give it an inbox.** Cloudflare Email Routing delivers to the Worker; Resend sends. MCP tools read mail, wait for one-time codes and send mail to an address or an ENS name. Mail bodies are returned as untrusted external content.
 4. **Revoke one app** by clearing that connection's `agentflare-scopes` record. Its next call gets `app_revoked`; other apps keep working.
 5. **Revoke the whole agent** by removing the agent key's role on the `agent-status` record (owner, or a guardian). Every app gets `agent_revoked` and inbound mail is rejected with SMTP 550.
-6. **Let it lapse.** If the owner stops renewing the lease, the name expires, stops resolving, and the edge refuses it with no server action.
+6. **Give it a wallet (JAW).** The owner signs in to a [JAW](https://jaw.id) passkey smart account and grants the agent key (the key listed in ENS) a capped native-ETH allowance on JAW's Permissions Manager. `wallet_send` pays an address or ENS name from the owner's account; the allowance, period and expiry are enforced on-chain, and the edge refuses every payment when the agent is off, its lease lapsed, or the app lacks `wallet:spend` in ENS. The owner can revoke the JAW permission at any time. The JAW account can be published in the agent's `agentflare-wallet` record.
+7. **Let it lapse.** If the owner stops renewing the lease, the name expires, stops resolving, and the edge refuses it with no server action.
 
 ## Architecture
 
@@ -77,6 +78,7 @@ FACTORY=<VerifiableFactory> RESOLVER_IMPL=<PermissionedResolverImpl> forge test
 | | `agent-context`, `agent-endpoint[mcp]`, `email`, `addr` | Description, MCP URL, inbox, agent key |
 | | `accounts-chains`, `accounts[11155111]`, `accounts[11155111][<key>]` (data) | ENSIP-28 owned account with EIP-712 proof |
 | `claude.research.agentflare.eth` (data-only, same resolver) | `agentflare-scopes`, `agentflare-app` | One app's consent and scopes. Empty scopes = app revoked |
+| | `agentflare-wallet` text | The owner's JAW smart account the agent spends from (optional, set from the console) |
 | `hoodiehut.eth` | records + ENSIP-28 proof | Lets the agent verify the shop with `identity_verify` |
 
 ## ENSIPs and standards
@@ -84,16 +86,17 @@ FACTORY=<VerifiableFactory> RESOLVER_IMPL=<PermissionedResolverImpl> forge test
 - **ENSv2** registries, `PermissionedResolver`, EAC roles, `UniversalResolverV2`.
 - **ENSIP-28 (Draft)** owned accounts: written at creation, verified on-chain by the registrar and live by `identity_verify`.
 - **ENSIP-10 / ENSIP-1** resolution and namehash; DNS-encoded names.
+- **JAW** smart accounts and permissions (`JustaPermissionManager` `executeBatchWithPermission`): the agent key is the permission's spender and calls it directly, so payments do not depend on a bundler.
 - **MCP** streamable HTTP; **OAuth 2.1** with RFC 8414/9728 discovery, RFC 7591 registration and PKCE.
 
 ## MCP tools
 
 | Server | Tools |
 |---|---|
-| Agent (`/mcp` on the agent host) | `identity_whoami`, `identity_verify`, `inbox_list`, `inbox_read`, `inbox_wait_for_otp`, `inbox_send` |
+| Agent (`/mcp` on the agent host) | `identity_whoami`, `identity_verify`, `inbox_list`, `inbox_read`, `inbox_wait_for_otp`, `inbox_send`, `wallet_status`, `wallet_send` |
 | Demo shop (`shop.leofranklin.me/mcp`) | `shop_catalog`, `shop_signup`, `shop_verify`, `shop_order` |
 
-Scopes: `identity:read`, `inbox:read`, `inbox:send`.
+Scopes: `identity:read`, `inbox:read`, `inbox:send`, `wallet:read`, `wallet:spend`.
 
 ## Run it
 
@@ -109,13 +112,14 @@ cd apps/edge && npx wrangler deploy              # edge (secrets via `wrangler s
 cd apps/demo-shop && npx wrangler deploy         # shop
 ```
 
-Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, `AGENT_KEY_ENC_KEY`, `TOKEN_PEPPER`) are Worker secrets and never committed.
+Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, `AGENT_KEY_ENC_KEY`, `TOKEN_PEPPER`, `JAW_API_KEY`) are Worker secrets and never committed.
 
 ## Cuts and notes
 
 | Cut | Why / replacement |
 |---|---|
-| JAW agent wallet | No JAW MCP deployment on Sepolia was available. Next step: let the agent key be a JAW smart account and list it via ENSIP-28 |
+| Gas for agent payments | The agent key pays a small amount of Sepolia ETH gas per payment (topped up from the owner's JAW account when granting). Next step: a JAW-compatible paymaster |
+| JAW CLI MCP (`jaw mcp`) | Runs on the owner's machine and opens keys.jaw.id for every account call, so it cannot run inside the edge. It is the owner-side companion; agents pay through Agentflare's `wallet_send` |
 | Chain watcher, Durable Object cache | Not needed: ENS is read on every call, cached per block |
 | Live-streamed logs | Plain table from D1 with refused calls highlighted |
 | ChatGPT in the demo | Works with the same OAuth/MCP surface, but custom MCP servers need a Business/Enterprise workspace; MCP Inspector is the second app |
@@ -126,4 +130,4 @@ The canonical Sepolia Universal Resolver proxy pointed at an older deployment at
 
 ## Next steps
 
-ENSIP-31 payment preference, ENSIP-25 / ERC-8004 link, `profile_set_status`, `wallet_balance`, `wallet_pay` tools, receipt parsing, fleet view, mainnet and offchain names, custom mail domains, signed mail and ERC-1271 agent keys in the registrar.
+ENSIP-31 payment preference, ENSIP-25 / ERC-8004 link, `profile_set_status`, USDC and x402 payments through the same permission, receipt parsing, fleet view, mainnet and offchain names, custom mail domains, signed mail and ERC-1271 agent keys in the registrar.
