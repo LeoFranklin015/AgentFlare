@@ -236,6 +236,11 @@ export async function api(req: Request, env: Env, path: string): Promise<Respons
     }
     const g = await readGate(pc, { urOverride: env.UNIVERSAL_RESOLVER, agentName: p.name, resolver: p.resolver_address, agentKey: p.agent_key_address, block: await pc.getBlockNumber() });
     if (g.resolverOnChain?.toLowerCase() !== p.resolver_address.toLowerCase() || !g.agentKeyLive) return json({ error: "not visible on-chain yet", resolves: !!g.resolverOnChain, live: g.agentKeyLive }, 409);
+    // A name that lapsed and was taken by a new owner is a new agent: drop the previous owner's mail, apps, tokens and wallet link.
+    const prev = await env.DB.prepare("SELECT owner_address FROM agents WHERE name = ?").bind(p.name).first<{ owner_address: string }>();
+    if (prev && prev.owner_address.toLowerCase() !== String(p.owner_address).toLowerCase()) {
+      await env.DB.batch(["messages", "connections", "tokens", "agent_wallets", "payments"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE agent_name = ?`).bind(p.name)));
+    }
     await env.DB.batch([
       env.DB.prepare("INSERT INTO agents (name, hostname, email_local, agent_key_address, agent_key_enc, owner_address, resolver_address, created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET agent_key_address = excluded.agent_key_address, agent_key_enc = excluded.agent_key_enc, owner_address = excluded.owner_address, resolver_address = excluded.resolver_address").bind(p.name, nameToHost(p.name, env.LIMEN_DOMAIN), nameToEmailLocal(p.name), p.agent_key_address, p.agent_key_enc, p.owner_address, p.resolver_address, now()),
       env.DB.prepare("DELETE FROM agents_pending WHERE name = ?").bind(p.name),
