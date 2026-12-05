@@ -109,7 +109,7 @@ cd apps/edge && npx wrangler deploy              # edge (secrets via `wrangler s
 cd apps/demo-shop && npx wrangler deploy         # shop
 ```
 
-Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, key-encryption key, token pepper) are Worker secrets and never committed.
+Edge configuration is in `apps/edge/wrangler.jsonc` (domains, mail domain, RPC, optional `UNIVERSAL_RESOLVER` override). Secrets (`RESEND_API_KEY`, `AGENT_KEY_ENC_KEY`, `TOKEN_PEPPER`) are Worker secrets and never committed.
 
 ## Cuts and notes
 
