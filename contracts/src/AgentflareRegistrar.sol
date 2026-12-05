@@ -18,6 +18,9 @@ import {Grant, IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory}
 ///        can switch an agent back on. The registrar keeps only ROLE_SET_TEXT_ADMIN on the agent's resolver.
 ///      - An optional sponsor may pay gas to create an agent on an owner's behalf. The owner receives exactly what
 ///        `createAgent` would give it; the sponsor receives no role on the name, its resolver or its lease.
+///      - Every owner action also has a `...BySig` form: anyone may submit it with the owner's EIP-712 signature
+///        (ECDSA for EOAs, ERC-1271 for smart accounts), so a relayer can pay gas without gaining any authority.
+///        Each signature names one action, carries a per-owner nonce and a deadline, and is bound to this contract.
 contract AgentflareRegistrar {
     /// @dev Role bits from contracts-v2 RegistryRolesLib / PermissionedResolverLib.
     uint256 internal constant REG_ROLE_REGISTRAR = 1 << 0;
@@ -34,6 +37,14 @@ contract AgentflareRegistrar {
     bytes32 internal constant CONSENT_TYPEHASH =
         keccak256("Consent(bytes32 node,uint256 accountChainId,address account,uint256 expiresAt)");
     bytes32 internal constant DOMAIN_TYPEHASH = keccak256("EIP712Domain(string name,string version,uint256 chainId)");
+    bytes32 internal constant SIG_DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
+    bytes32 internal constant CREATE_TYPEHASH =
+        keccak256("CreateAgent(string label,address agentKey,uint64 lease,bytes32 params,uint256 nonce,uint256 deadline)");
+    bytes32 internal constant ACTION_TYPEHASH = keccak256(
+        "OwnerAction(string action,string label,address guardian,bool enabled,uint64 extendBy,uint256 nonce,uint256 deadline)"
+    );
+    bytes4 internal constant ERC1271_MAGIC = 0x1626ba7e;
 
     IPermissionedRegistry public immutable REGISTRY;
     IVerifiableFactory public immutable FACTORY;
@@ -54,6 +65,8 @@ contract AgentflareRegistrar {
     mapping(uint256 labelId => Agent) public agents;
     mapping(uint256 labelId => mapping(address => bool)) public isGuardian;
     mapping(address owner => uint256) public agentCount;
+    /// @notice Next nonce an owner's `...BySig` signature must carry.
+    mapping(address owner => uint256) public nonces;
 
     event AgentCreated(string label, address indexed owner, address indexed agentKey, address resolver, uint64 expiry);
     event LeaseRenewed(string label, uint64 expiry);
@@ -68,6 +81,8 @@ contract AgentflareRegistrar {
     error Taken();
     error Expired();
     error NotSponsor();
+    error BadSignature();
+    error SignatureExpired();
 
     /// @param registry The parent's UserRegistry (stock ENSv2 PermissionedRegistry).
     /// @param factory The ENSv2 VerifiableFactory.
@@ -156,7 +171,11 @@ contract AgentflareRegistrar {
 
     /// @notice Extends the lease; only the agent owner, never past `MAX_LEASE` from now.
     function renew(string calldata label, uint64 extendBy) external {
-        uint256 id = _owned(label);
+        _renew(msg.sender, label, extendBy);
+    }
+
+    function _renew(address owner, string calldata label, uint64 extendBy) private {
+        uint256 id = _owned(label, owner);
         uint64 cur = REGISTRY.getExpiry(id);
         if (cur <= block.timestamp) revert Expired();
         uint64 next = cur + extendBy;
@@ -167,24 +186,131 @@ contract AgentflareRegistrar {
 
     /// @notice Appoints or removes a guardian who may switch the agent off.
     function setGuardian(string calldata label, address guardian, bool enabled) external {
-        isGuardian[_owned(label)][guardian] = enabled;
+        _setGuardian(msg.sender, label, guardian, enabled);
+    }
+
+    function _setGuardian(address owner, string calldata label, address guardian, bool enabled) private {
+        isGuardian[_owned(label, owner)][guardian] = enabled;
         emit GuardianSet(label, guardian, enabled);
     }
 
     /// @notice Brake: revokes the agent key's liveness role. Callable by the owner or a guardian.
     function switchOff(string calldata label) external {
+        _switchOff(msg.sender, label);
+    }
+
+    function _switchOff(address by, string calldata label) private {
         uint256 id = uint256(keccak256(bytes(label)));
         Agent storage a = agents[id];
-        if (msg.sender != a.owner && !isGuardian[id][msg.sender]) revert NotGuardian();
+        if (by != a.owner && !isGuardian[id][by]) revert NotGuardian();
         IPermissionedResolver(a.resolver).revokeRoles(STATUS_RESOURCE(), RES_ROLE_SET_TEXT, a.agentKey);
-        emit AgentSwitched(label, false, msg.sender);
+        emit AgentSwitched(label, false, by);
     }
 
     /// @notice Re-grants the liveness role; owner only.
     function switchOn(string calldata label) external {
-        Agent storage a = agents[_owned(label)];
+        _switchOn(msg.sender, label);
+    }
+
+    function _switchOn(address owner, string calldata label) private {
+        Agent storage a = agents[_owned(label, owner)];
         IPermissionedResolver(a.resolver).grantSetterRoles(_statusSetter(dnsName(label)), a.agentKey);
-        emit AgentSwitched(label, true, msg.sender);
+        emit AgentSwitched(label, true, owner);
+    }
+
+    /// @notice `createAgent` authorised by `owner`'s signature over `createDigest`; callable by anyone.
+    /// @param owner The agent owner; receives the name and every owner role on its resolver.
+    /// @param deadline Last timestamp at which the signature is accepted.
+    /// @param sig The owner's ECDSA or ERC-1271 signature.
+    /// @return resolver The agent's new PermissionedResolver.
+    function createAgentBySig(address owner, CreateParams calldata p, uint256 deadline, bytes calldata sig)
+        external
+        returns (address resolver)
+    {
+        _useSig(owner, CREATE_TYPEHASH, abi.encode(keccak256(bytes(p.label)), p.agentKey, p.lease, keccak256(abi.encode(p))), deadline, sig);
+        return _create(owner, p);
+    }
+
+    /// @notice `renew` authorised by `owner`'s signature over `actionDigest("renew", ...)`.
+    function renewBySig(address owner, string calldata label, uint64 extendBy, uint256 deadline, bytes calldata sig)
+        external
+    {
+        _useSig(owner, ACTION_TYPEHASH, _fields("renew", label, address(0), false, extendBy), deadline, sig);
+        _renew(owner, label, extendBy);
+    }
+
+    /// @notice `setGuardian` authorised by `owner`'s signature over `actionDigest("setGuardian", ...)`.
+    function setGuardianBySig(
+        address owner,
+        string calldata label,
+        address guardian,
+        bool enabled,
+        uint256 deadline,
+        bytes calldata sig
+    ) external {
+        _useSig(owner, ACTION_TYPEHASH, _fields("setGuardian", label, guardian, enabled, 0), deadline, sig);
+        _setGuardian(owner, label, guardian, enabled);
+    }
+
+    /// @notice `switchOff` authorised by the signature of `by`, the owner or a guardian.
+    function switchOffBySig(address by, string calldata label, uint256 deadline, bytes calldata sig) external {
+        _useSig(by, ACTION_TYPEHASH, _fields("switchOff", label, address(0), false, 0), deadline, sig);
+        _switchOff(by, label);
+    }
+
+    /// @notice `switchOn` authorised by `owner`'s signature over `actionDigest("switchOn", ...)`.
+    function switchOnBySig(address owner, string calldata label, uint256 deadline, bytes calldata sig) external {
+        _useSig(owner, ACTION_TYPEHASH, _fields("switchOn", label, address(0), false, 0), deadline, sig);
+        _switchOn(owner, label);
+    }
+
+    /// @notice EIP-712 digest an owner signs to create an agent with `p`.
+    /// @dev `params` commits to every field of `p`, so the relayer cannot alter records, consent or lease.
+    function createDigest(CreateParams calldata p, uint256 nonce, uint256 deadline) public view returns (bytes32) {
+        return _typed(keccak256(abi.encode(CREATE_TYPEHASH, keccak256(bytes(p.label)), p.agentKey, p.lease, keccak256(abi.encode(p)), nonce, deadline)));
+    }
+
+    /// @notice EIP-712 digest an owner (or guardian, for `switchOff`) signs to authorise one owner action.
+    function actionDigest(
+        string memory action,
+        string calldata label,
+        address guardian,
+        bool enabled,
+        uint64 extendBy,
+        uint256 nonce,
+        uint256 deadline
+    ) public view returns (bytes32) {
+        return _typed(keccak256(abi.encodePacked(ACTION_TYPEHASH, _fields(action, label, guardian, enabled, extendBy), nonce, deadline)));
+    }
+
+    /// @dev ABI-encoded `OwnerAction` fields before the nonce; every field is a static word.
+    function _fields(string memory action, string calldata label, address guardian, bool enabled, uint64 extendBy)
+        private
+        pure
+        returns (bytes memory)
+    {
+        return abi.encode(keccak256(bytes(action)), keccak256(bytes(label)), guardian, enabled, extendBy);
+    }
+
+    function _typed(bytes32 structHash) private view returns (bytes32) {
+        bytes32 domain = keccak256(abi.encode(SIG_DOMAIN_TYPEHASH, keccak256("AgentflareRegistrar"), keccak256("1"), block.chainid, address(this)));
+        return keccak256(abi.encodePacked("\x19\x01", domain, structHash));
+    }
+
+    /// @dev Checks the deadline and `signer`'s signature over the typed struct (`typehash`, `fields`, its current
+    ///      nonce, `deadline`), then consumes the nonce. `fields` must be static words, so packing equals ABI encoding.
+    function _useSig(address signer, bytes32 typehash, bytes memory fields, uint256 deadline, bytes calldata sig)
+        private
+    {
+        if (block.timestamp > deadline) revert SignatureExpired();
+        bytes32 digest = _typed(keccak256(abi.encodePacked(typehash, fields, nonces[signer], deadline)));
+        if (signer.code.length == 0) {
+            if (signer == address(0) || recover(digest, sig) != signer) revert BadSignature();
+        } else {
+            (bool ok, bytes memory ret) = signer.staticcall(abi.encodeWithSelector(ERC1271_MAGIC, digest, sig));
+            if (!ok || ret.length < 32 || abi.decode(ret, (bytes4)) != ERC1271_MAGIC) revert BadSignature();
+        }
+        nonces[signer]++;
     }
 
     /// @notice Lease end and whether the agent key currently holds its liveness role and the lease is running.
@@ -233,9 +359,9 @@ contract AgentflareRegistrar {
         return keccak256(abi.encodePacked(_namehash(dns, i + 1 + len), keccak256(l)));
     }
 
-    function _owned(string calldata label) private view returns (uint256 id) {
+    function _owned(string calldata label, address owner) private view returns (uint256 id) {
         id = uint256(keccak256(bytes(label)));
-        if (agents[id].owner != msg.sender || REGISTRY.findOwner(label) != msg.sender) revert NotOwner();
+        if (agents[id].owner != owner || REGISTRY.findOwner(label) != owner) revert NotOwner();
     }
 
     function _setters(bytes memory dns, CreateParams calldata p) private view returns (bytes[] memory s) {

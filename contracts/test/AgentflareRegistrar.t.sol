@@ -148,4 +148,120 @@ contract AgentflareRegistrarTest is Test {
         (,,,, live) = reg.status(label);
         assertFalse(live);
     }
+
+    uint256 userPk = uint256(keccak256("agentflare-test-user"));
+    uint256 dl;
+
+    function _sign(uint256 pk, bytes32 digest) internal pure returns (bytes memory) {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
+        return abi.encodePacked(r, s, v);
+    }
+
+    function _act(uint256 pk, string memory action, string memory label, address g, bool en, uint64 ext, uint256 nonce)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return _sign(pk, reg.actionDigest(action, label, g, en, ext, nonce, dl));
+    }
+
+    function _live(string memory label) internal view returns (bool live) {
+        (,,,, live) = reg.status(label);
+    }
+
+    function _createBySig(address user, string memory label) internal {
+        AgentflareRegistrar.CreateParams memory p = _params(label, 7 days);
+        bytes memory sig = _sign(userPk, reg.createDigest(p, reg.nonces(user), dl));
+        vm.prank(address(0xF00));
+        reg.createAgentBySig(user, p, dl, sig);
+    }
+
+    function test_bySig_relayedOwnerActions() public {
+        dl = block.timestamp + 600;
+        address user = vm.addr(userPk);
+        string memory label = string.concat("b", vm.toString(block.timestamp));
+        _createBySig(user, label);
+        (address o,,,,) = reg.status(label);
+        assertEq(o, user);
+        assertTrue(_live(label));
+        assertEq(reg.nonces(user), 1);
+        reg.switchOffBySig(user, label, dl, _act(userPk, "switchOff", label, address(0), false, 0, 1));
+        assertFalse(_live(label));
+        reg.switchOnBySig(user, label, dl, _act(userPk, "switchOn", label, address(0), false, 0, 2));
+        assertTrue(_live(label));
+        vm.expectEmit(false, false, false, true, address(reg));
+        emit AgentflareRegistrar.LeaseRenewed(label, uint64(block.timestamp + 37 days));
+        reg.renewBySig(user, label, 30 days, dl, _act(userPk, "renew", label, address(0), false, 30 days, 3));
+        reg.setGuardianBySig(user, label, guardian, true, dl, _act(userPk, "setGuardian", label, guardian, true, 0, 4));
+        assertTrue(reg.isGuardian(uint256(keccak256(bytes(label))), guardian));
+    }
+
+    function test_bySig_rejectsReplay() public {
+        dl = block.timestamp + 600;
+        address user = vm.addr(userPk);
+        string memory label = string.concat("r", vm.toString(block.timestamp));
+        AgentflareRegistrar.CreateParams memory p = _params(label, 7 days);
+        bytes memory sig = _sign(userPk, reg.createDigest(p, 0, dl));
+        reg.createAgentBySig(user, p, dl, sig);
+        vm.expectRevert(AgentflareRegistrar.BadSignature.selector);
+        reg.createAgentBySig(user, p, dl, sig);
+    }
+
+    function test_bySig_rejectsWrongSignerAndTamperedParams() public {
+        dl = block.timestamp + 600;
+        address user = vm.addr(userPk);
+        AgentflareRegistrar.CreateParams memory p = _params("wtest", 7 days);
+        bytes memory bad = _sign(0xBAD, reg.createDigest(p, 0, dl));
+        vm.expectRevert(AgentflareRegistrar.BadSignature.selector);
+        reg.createAgentBySig(user, p, dl, bad);
+        bytes memory sig = _sign(userPk, reg.createDigest(p, 0, dl));
+        p.values[0] = "tampered";
+        vm.expectRevert(AgentflareRegistrar.BadSignature.selector);
+        reg.createAgentBySig(user, p, dl, sig);
+    }
+
+    function test_bySig_rejectsSwappedActionAndExpiry() public {
+        dl = block.timestamp + 600;
+        address user = vm.addr(userPk);
+        string memory label = string.concat("x", vm.toString(block.timestamp));
+        _createBySig(user, label);
+        bytes memory offSig = _act(userPk, "switchOff", label, address(0), false, 0, 1);
+        vm.expectRevert(AgentflareRegistrar.BadSignature.selector);
+        reg.switchOnBySig(user, label, dl, offSig);
+        vm.warp(dl + 1);
+        vm.expectRevert(AgentflareRegistrar.SignatureExpired.selector);
+        reg.switchOffBySig(user, label, dl, offSig);
+    }
+
+    function test_bySig_erc1271Account() public {
+        dl = block.timestamp + 600;
+        MockAccount acct = new MockAccount(vm.addr(userPk));
+        string memory label = string.concat("m", vm.toString(block.timestamp));
+        _createBySig(address(acct), label);
+        (address o,,,,) = reg.status(label);
+        assertEq(o, address(acct));
+        bytes memory bad = _act(0xBAD, "switchOff", label, address(0), false, 0, 1);
+        vm.expectRevert(AgentflareRegistrar.BadSignature.selector);
+        reg.switchOffBySig(address(acct), label, dl, bad);
+        reg.switchOffBySig(address(acct), label, dl, _act(userPk, "switchOff", label, address(0), false, 0, 1));
+        assertFalse(_live(label));
+    }
+}
+
+/// @dev Minimal ERC-1271 account that accepts its signer's ECDSA signature over the digest.
+contract MockAccount {
+    address immutable SIGNER;
+
+    constructor(address signer) {
+        SIGNER = signer;
+    }
+
+    function isValidSignature(bytes32 digest, bytes calldata sig) external view returns (bytes4) {
+        (bytes32 r, bytes32 s, uint8 v) = (bytes32(sig[0:32]), bytes32(sig[32:64]), uint8(sig[64]));
+        return ecrecover(digest, v, r, s) == SIGNER ? bytes4(0x1626ba7e) : bytes4(0xffffffff);
+    }
+
+    function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
+        return this.onERC1155Received.selector;
+    }
 }
