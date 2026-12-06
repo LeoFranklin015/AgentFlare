@@ -101,22 +101,39 @@ export async function sendInjected(tx: Tx, onSent?: (hash: Hex) => void): Promis
 
 type Capabilities = Record<string, { atomic?: { status?: string }; atomicBatch?: { supported?: boolean } }>;
 
-/** Whether the connected wallet can run several calls as one atomic transaction on Sepolia (EIP-5792). */
+/**
+ * Whether the connected wallet can run several calls as one atomic transaction on Sepolia (EIP-5792): false only when
+ * it says so. Wallets that cannot answer get a batch attempt, and `sendBatch` reports if they turn out not to support it.
+ */
 export async function canBatch(from: Hex): Promise<boolean> {
   try {
     const caps = (await connected().request({ method: "wallet_getCapabilities", params: [from, [SEPOLIA_HEX]] } as never)) as Capabilities;
     const c = caps?.[SEPOLIA_HEX] ?? caps?.[String(sepolia.id)];
-    return c?.atomic?.status === "supported" || c?.atomic?.status === "ready" || !!c?.atomicBatch?.supported;
+    console.info("wallet_getCapabilities", from, caps);
+    if (c?.atomic?.status === "unsupported") return false;
+    return true;
   } catch {
-    return false;
+    return true;
   }
 }
+
+/** Thrown by `sendBatch` when the wallet has no EIP-5792 atomic batching, so the caller can send calls one by one. */
+export class BatchUnsupported extends Error {}
+// EIP-1193 unsupported method / method not found, EIP-5792 unsupported capability / chain / atomicity.
+const NO_BATCH_CODES = new Set([4200, -32601, 5700, 5710, 5760]);
 
 /** Sends `txs` from `from` as one atomic batch (EIP-5792) and waits for it to succeed. */
 export async function sendBatch(from: Hex, txs: Tx[], onSent?: () => void): Promise<Hex> {
   const eth = connected();
   const calls = txs.map((t) => ({ to: t.to, data: t.data, value: "0x0" }));
-  const sent = (await eth.request({ method: "wallet_sendCalls", params: [{ version: "2.0.0", chainId: SEPOLIA_HEX, from, atomicRequired: true, calls }] } as never)) as string | { id: string };
+  let sent: string | { id: string };
+  try {
+    sent = (await eth.request({ method: "wallet_sendCalls", params: [{ version: "2.0.0", chainId: SEPOLIA_HEX, from, atomicRequired: true, calls }] } as never)) as string | { id: string };
+  } catch (e) {
+    const err = e as { code?: number; message?: string };
+    if (NO_BATCH_CODES.has(err.code ?? 0) || /not supported|unsupported|does not exist|not found/i.test(err.message ?? "")) throw new BatchUnsupported(err.message);
+    throw e;
+  }
   const id = typeof sent === "string" ? sent : sent.id;
   onSent?.();
   for (let i = 0; i < 90; i++) {

@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { errorText, short } from "@/lib/format";
-import { canBatch, connectOwnerWallet, sendBatch, sendInjected } from "@/lib/injected";
+import { BatchUnsupported, canBatch, connectOwnerWallet, sendBatch, sendInjected } from "@/lib/injected";
 import { ETHERSCAN } from "@/lib/jaw";
 import { href } from "@/lib/routes";
 import type { Hex, Inspect, Tx } from "@/lib/types";
@@ -98,7 +98,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   });
   const delegate = (info: Inspect, owner: Hex) => run("Working…", async () => {
     const { txs } = await api<{ txs: Tx[] }>("/api/zones/operator", { body: { name: info.name, owner } });
-    const batched = txs.length > 1 && (await canBatch(owner));
+    let batched = txs.length > 1 && (await canBatch(owner));
     let stages: Stage[] = [...txs.map((t) => ({ label: t.label ?? "Transaction", state: "pending" as StageState })), { label: `Add ${info.name} to your account`, state: "pending" }];
     const update = (idx: number[], patch: Partial<Stage>) => { stages = stages.map((s, i) => (idx.includes(i) ? { ...s, ...patch } : s)); setProgress({ stages, batched }); };
     const txIdx = txs.map((_, i) => i);
@@ -106,9 +106,16 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     try {
       if (batched) {
         update(txIdx, { state: "wallet" });
-        const hash = await sendBatch(owner, txs, () => update(txIdx, { state: "confirming" }));
-        update(txIdx, { state: "done", hash });
-      } else {
+        try {
+          const hash = await sendBatch(owner, txs, () => update(txIdx, { state: "confirming" }));
+          update(txIdx, { state: "done", hash });
+        } catch (e) {
+          if (!(e instanceof BatchUnsupported)) throw e;
+          batched = false;
+          update(txIdx, { state: "pending" });
+        }
+      }
+      if (!batched) {
         for (const i of txIdx) {
           current = [i];
           update([i], { state: "wallet" });
