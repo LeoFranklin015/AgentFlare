@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowRight, Bot, Check, FileCode2, Fingerprint, Globe, KeyRound, Loader2, Mail, Plug, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Check, FileCode2, Fingerprint, KeyRound, Loader2, Mail, Plug, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { RUN_STEPS, RunDemo } from "./run-demo";
 
 const DOTS = "radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.2px)";
 const AGENT = "research.agentflare.eth";
@@ -68,7 +69,7 @@ export function Login() {
             </button>
             <p className="mt-4 text-xs text-white/75">No extension, no seed phrase. Your passkey is a JAW smart account.</p>
           </div>
-          <Capabilities />
+          <HeroRun />
           <Brands />
         </div>
       </section>
@@ -99,38 +100,39 @@ export function Login() {
   );
 }
 
-/** Four cards for what the name gives the agent; one at a time is switched off and back on, as the owner can on-chain. */
-function Capabilities() {
-  const tick = useTick(1400);
-  const off = tick % 3 === 2 ? Math.floor(tick / 3) % 4 : -1;
-  const spent = [1.2, 2.4, 3.1, 4.3][Math.floor(tick / 2) % 4];
+/** The demo run, with the capability cards below lighting up as the agent uses each one. */
+function HeroRun() {
+  const step = useTick(1200) % RUN_STEPS;
+  const active = step < 2 ? 2 : step < 4 ? 0 : step < 6 ? 1 : step === 7 || step === 8 ? 3 : -1;
+  const paid = step >= 8;
   return (
-    <div className="relative mx-auto mt-16 grid max-w-5xl grid-cols-1 gap-3 text-left sm:grid-cols-2 lg:grid-cols-4">
-      <Capability title="Identity" icon={<Brand src="ens" />} off={off === 0} foot="ENSv2 · Sepolia"><TypedName /></Capability>
-      <Capability title="Inbox" icon={<Mail className="size-4" />} off={off === 1} foot={tick % 2 ? "code 482913 · from shop" : "Order #1042 confirmed"}>
-        <span className="truncate">research@agents…</span>
-      </Capability>
-      <Capability title="App logins" icon={<Plug className="size-4" />} off={off === 2} foot="OAuth + MCP · own subnames">
-        <span className="flex -space-x-1.5">{AI_APPS.map((a) => <span key={a.src} className="grid size-6 place-items-center rounded-full bg-[#1b1b1b] ring-2 ring-[#3a1a0c]"><Brand src={a.src} size={12} /></span>)}</span>
-        <span className="ml-2">3 connected</span>
-      </Capability>
-      <Capability title="Wallet" icon={<Brand src="jaw" size={30} className="h-3 w-auto" />} off={off === 3} foot={<span className="block h-1 overflow-hidden rounded-full bg-white/15"><span className="block h-full rounded-full bg-[#ffd27a] transition-all duration-700" style={{ width: `${(spent / 5) * 100}%` }} /></span>}>
-        {spent.toFixed(2)} / 5 USDC
-      </Capability>
-    </div>
+    <>
+      <RunDemo step={step} />
+      <div className="relative mx-auto mt-4 grid max-w-5xl grid-cols-1 gap-3 text-left sm:grid-cols-2 lg:grid-cols-4">
+        <Capability title="Identity" icon={<Brand src="ens" />} active={active === 0} foot="ENSv2 · Sepolia"><TypedName /></Capability>
+        <Capability title="Inbox" icon={<Mail className="size-4" />} active={active === 1} foot={step >= 9 ? "Order #1042 confirmed" : step >= 5 ? "code 482913 · from shopify" : "waiting for mail"}>
+          <span className="truncate">research@agents…</span>
+        </Capability>
+        <Capability title="App logins" icon={<Plug className="size-4" />} active={active === 2} foot="OAuth + MCP · own subnames">
+          <span className="flex -space-x-1.5">{AI_APPS.map((a) => <span key={a.src} className="grid size-6 place-items-center rounded-full bg-[#1b1b1b] ring-2 ring-[#3a1a0c]"><Brand src={a.src} size={12} /></span>)}</span>
+          <span className="ml-2">3 connected</span>
+        </Capability>
+        <Capability title="Wallet" icon={<Brand src="jaw" size={30} className="h-3 w-auto" />} active={active === 3} foot={<span className="block h-1 overflow-hidden rounded-full bg-white/15"><span className="block h-full rounded-full bg-[#ffd27a] transition-all duration-700" style={{ width: paid ? "99.8%" : "0%" }} /></span>}>
+          {paid ? "4.99" : "0.00"} / 5 USDC
+        </Capability>
+      </div>
+    </>
   );
 }
 
-function Capability({ title, icon, off, foot, children }: { title: string; icon: React.ReactNode; off: boolean; foot: React.ReactNode; children: React.ReactNode }) {
+function Capability({ title, icon, active, foot, children }: { title: string; icon: React.ReactNode; active: boolean; foot: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className={cn("rounded-xl bg-[#1b1b1b]/85 p-4 ring-1 backdrop-blur transition-all duration-500", off ? "opacity-60 ring-white/10 grayscale" : "ring-white/20 shadow-[0_12px_30px_-12px_rgba(0,0,0,.5)]")}>
+    <div className={cn("rounded-xl bg-[#1b1b1b]/85 p-4 ring-1 backdrop-blur transition-all duration-300", active ? "-translate-y-1 ring-[#ffd27a] shadow-[0_0_0_4px_rgba(255,210,122,.25),0_16px_34px_-12px_rgba(0,0,0,.6)]" : "ring-white/20 shadow-[0_12px_30px_-12px_rgba(0,0,0,.5)]")}>
       <div className="flex items-center gap-2 text-[13px] text-white/70">
         <span className="text-[#ff7a3d]">{icon}</span>{title}
-        <span className={cn("ml-auto flex h-4 w-7 items-center rounded-full p-0.5 transition-colors duration-300", off ? "bg-white/20" : "bg-[#3ddc84]")}>
-          <span className={cn("size-3 rounded-full bg-white transition-transform duration-300", off ? "" : "translate-x-3")} />
-        </span>
+        <span className="ml-auto flex h-4 w-7 items-center rounded-full bg-[#3ddc84] p-0.5" title="On · set on-chain"><span className="size-3 translate-x-3 rounded-full bg-white" /></span>
       </div>
-      <div className="mt-3 flex h-6 items-center font-mono text-[12px] text-white">{off ? <span className="text-white/50">off · set on-chain</span> : children}</div>
+      <div className="mt-3 flex h-6 items-center font-mono text-[12px] text-white">{children}</div>
       <div className="mt-2 min-h-4 font-mono text-[11px] text-white/45">{foot}</div>
     </div>
   );
@@ -171,14 +173,12 @@ function Brands() {
   );
 }
 
-const AIS = [...AI_APPS.slice(0, 2), { src: "googlegemini", label: "Gemini", sub: "gemini" }, AI_APPS[2], { src: "cursor", label: "Cursor", sub: "cursor" }, { src: "perplexity", label: "Perplexity", sub: "perplexity" }];
+const AIS = [...AI_APPS.slice(0, 2), { src: "googlegemini", label: "Gemini", sub: "gemini" }, AI_APPS[2]];
 const DESTS: { label: string; src?: string; icon?: LucideIcon; steps: [string, string, string] }[] = [
-  { label: "Its inbox", icon: Mail, steps: ["scope inbox:read", "Reading the one-time code", "Code 482913"] },
-  { label: "Shopify", src: "shopify", steps: ["lease active · 29 days", "Checking out as research@agents…", "Order #1042 placed"] },
-  { label: "USDC", src: "circle", steps: ["cap 4.99 of 5 USDC", "Paying 4.99 USDC", "Paid · 0x5f3c…"] },
-  { label: "Any website", icon: Globe, steps: ["scope identity", "Signing up with its own email", "Account created"] },
-  { label: "Ethereum", src: "ethereum", steps: ["cap 0.002 of 0.01 ETH", "Sending 0.002 ETH", "Confirmed on Sepolia"] },
-  { label: "Contracts", icon: FileCode2, steps: ["allowed call deposit()", "Calling deposit(5 USDC)", "Confirmed on Sepolia"] },
+  { label: "Identity", src: "ens", steps: ["status active", "identity_whoami", "research@agents.leofranklin.me"] },
+  { label: "Inbox", icon: Mail, steps: ["scope inbox:read", "inbox_wait_for_otp", "code 482913"] },
+  { label: "Wallet", icon: Wallet, steps: ["cap 4.99 of 5 USDC", "wallet_send 4.99 USDC", "Paid · 0x5f3c…"] },
+  { label: "Contract calls", icon: FileCode2, steps: ["allowed call deposit()", "wallet_call deposit()", "Confirmed on Sepolia"] },
 ];
 
 type Pt = { x: number; y: number };
@@ -187,7 +187,7 @@ const spread = (i: number, n: number, from: number, to: number) => from + (i * (
 
 // Desktop: apps left, Agentflare centre, destinations right.
 const ROW: Layout = (() => {
-  const w = 1200, h = 470, cy = h / 2, x0 = 430, x1 = 770;
+  const w = 1200, h = 400, cy = h / 2, x0 = 430, x1 = 770;
   const src = (i: number) => ({ x: 104, y: spread(i, AIS.length, 45, h - 45) });
   const dst = (i: number) => ({ x: 1096, y: spread(i, DESTS.length, 45, h - 45) });
   return {
@@ -199,13 +199,13 @@ const ROW: Layout = (() => {
 
 // Mobile: apps on top, Agentflare centre, destinations below.
 const COLUMN: Layout = (() => {
-  const w = 360, h = 500, cx = w / 2, y0 = 200, y1 = 300;
+  const w = 360, h = 460, cx = w / 2, y0 = 180, y1 = 280;
   const src = (i: number) => ({ x: spread(i, AIS.length, 30, w - 30), y: 30 });
   const dst = (i: number) => ({ x: spread(i, DESTS.length, 30, w - 30), y: h - 30 });
   return {
     w, h, tile: 42, card: { x: 20, y: (y0 + y1) / 2, w: w - 40 }, src, dst,
-    inPath: (i) => { const p = src(i); return `M ${p.x} ${p.y + 21} C ${p.x} 130, ${cx} 110, ${cx} ${y0}`; },
-    outPath: (i) => { const p = dst(i); return `M ${cx} ${y1} C ${cx} 390, ${p.x} 370, ${p.x} ${p.y - 21}`; },
+    inPath: (i) => { const p = src(i); return `M ${p.x} ${p.y + 21} C ${p.x} 120, ${cx} 100, ${cx} ${y0}`; },
+    outPath: (i) => { const p = dst(i); return `M ${cx} ${y1} C ${cx} 360, ${p.x} 340, ${p.x} ${p.y - 21}`; },
   };
 })();
 
