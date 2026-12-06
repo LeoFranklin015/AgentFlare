@@ -146,7 +146,4 @@
     @apply font-sans;
   }
 }
-@keyframes dash { to { stroke-dashoffset: -22; } }
-@keyframes marquee { to { transform: translateX(-50%); } }
-@keyframes grow { from { width: 0; } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
