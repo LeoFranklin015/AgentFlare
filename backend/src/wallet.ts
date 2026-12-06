@@ -120,7 +120,7 @@ export async function walletStatus(env: Env, agent: AgentRow, conn?: string) {
 }
 
 interface Rail { chain: Chain; rpc: string; explorer: string; permission: Parameters<typeof buildPermissionManagerCall>[0]; signer: Hex; permission_id?: Hex; via: string }
-interface Payment { input: string; to: Address; token: TokenSymbol; amount: bigint; memo: string | null; calls: { to: Address; value?: bigint; data?: Hex }[] }
+interface Payment { input: string; to: Address; token: TokenSymbol; amount: bigint; memo: string | null; calls: { to: Address; value?: bigint; data?: Hex }[]; quote?: { amount_usd: number; eth_usd: number } }
 
 const resolveRecipient = async (env: Env, input: string) => {
   const to = isAddress(input) ? getAddress(input) : input.endsWith(".eth") ? await resolveAddr(client(env), input.toLowerCase(), env.UNIVERSAL_RESOLVER) : null;
@@ -135,13 +135,30 @@ const parseAmount = (raw: unknown, token: TokenSymbol) => {
   return v;
 };
 
-/** A payment of ETH or USDC: a plain value transfer, or the token's `transfer`. */
-async function parsePayment(env: Env, a: { to?: string; amount?: string | number; amount_eth?: string | number; token?: string; memo?: string }): Promise<Payment> {
+/** ETH for a dollar amount at Coinbase's spot price, rounded up to the gwei. */
+async function ethForUsd(usd: number) {
+  const r: any = await fetch("https://api.coinbase.com/v2/prices/ETH-USD/spot", { headers: { accept: "application/json", "user-agent": "agentflare-edge" } }).then((x) => x.json()).catch(() => null);
+  const price = Number(r?.data?.amount);
+  if (!(price > 0)) throw new WalletError("spend_refused", "could not read the ETH price; pass amount in ETH instead");
+  return { eth: (Math.ceil((usd / price) * 1e9) / 1e9).toFixed(9), price };
+}
+
+type PayArgs = { to?: string; amount?: string | number; amount_eth?: string | number; amount_usd?: string | number; token?: string; memo?: string };
+
+/** A payment of ETH or USDC: a plain value transfer, or the token's `transfer`. A dollar amount is converted at the current price. */
+async function parsePayment(env: Env, a: PayArgs): Promise<Payment> {
   const token = String(a.token ?? "ETH").toUpperCase() as TokenSymbol;
   if (!(token in TOKENS)) throw new WalletError("spend_refused", `token must be ${Object.keys(TOKENS).join(" or ")}`);
-  const input = String(a.to ?? "").trim(), to = await resolveRecipient(env, input), amount = parseAmount(a.amount ?? a.amount_eth, token);
+  let raw = a.amount ?? a.amount_eth, quote: Payment["quote"];
+  if (raw == null && a.amount_usd != null) {
+    const usd = Number(a.amount_usd);
+    if (!(usd > 0)) throw new WalletError("spend_refused", "amount_usd must be a positive number");
+    if (token === "USDC") raw = usd.toFixed(6);
+    else { const q = await ethForUsd(usd); raw = q.eth; quote = { amount_usd: usd, eth_usd: q.price }; }
+  }
+  const input = String(a.to ?? "").trim(), to = await resolveRecipient(env, input), amount = parseAmount(raw, token);
   const calls = token === "ETH" ? [{ to, value: amount }] : [{ to: TOKENS[token].address as Address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }) }];
-  return { input, to, token, amount, memo: a.memo ? String(a.memo).slice(0, 140) : null, calls };
+  return { input, to, token, amount, memo: a.memo ? String(a.memo).slice(0, 140) : null, calls, quote };
 }
 
 /** The spender key calls JAW's Permissions Manager, which checks the permission and its caps on-chain and runs the calls from the owner's account. */
@@ -156,7 +173,7 @@ async function pay(env: Env, agent: AgentRow, conn: string | null, rail: Rail, p
     const status = !rc ? "sent" : rc.status === "success" ? "confirmed" : "failed";
     await env.DB.prepare("UPDATE payments SET status = ? WHERE id = ?").bind(status, id).run();
     const amount = formatUnits(p.amount, TOKENS[p.token].decimals);
-    return { status, from: rail.permission.account, to: p.to, to_input: p.input, token: p.token, amount, ...(p.token === "ETH" && { amount_eth: amount }), via: rail.via, permission_id: rail.permission_id, tx_hash: tx, chain: rail.chain.name, explorer: `${rail.explorer}/tx/${tx}` };
+    return { status, from: rail.permission.account, to: p.to, to_input: p.input, token: p.token, amount, ...(p.token === "ETH" && { amount_eth: amount }), ...(p.quote && { quote: p.quote }), via: rail.via, permission_id: rail.permission_id, tx_hash: tx, chain: rail.chain.name, explorer: `${rail.explorer}/tx/${tx}` };
   } catch (e: any) {
     await env.DB.prepare("UPDATE payments SET status = 'failed' WHERE id = ?").bind(id).run();
     const msg = String(e?.shortMessage ?? e?.message ?? e).replace(/api-key=[^&\s"]+/g, "api-key=***").slice(0, 300);
@@ -184,7 +201,7 @@ async function checkAppCap(env: Env, conn: string, app: AppPermission, token: To
  * Pays ETH or USDC from the owner's JAW account. An app with its own session key pays through that key, which only
  * the app's token carries; otherwise the agent-wide allowance pays ETH. The caller has already passed the ENS gate.
  */
-export async function walletSend(env: Env, agent: AgentRow, conn: string | null, a: { to?: string; amount?: string | number; amount_eth?: string | number; token?: string; memo?: string }, sealedKey?: string | null) {
+export async function walletSend(env: Env, agent: AgentRow, conn: string | null, a: PayArgs, sealedKey?: string | null) {
   const app = conn ? await getAppPermission(env, conn) : null;
   if (app) {
     const rail = await appRail(env, conn!, app, sealedKey), p = await parsePayment(env, a);
