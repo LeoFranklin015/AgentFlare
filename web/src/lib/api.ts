@@ -1,11 +1,13 @@
-const TOKEN = "agentflare.token", ADDRESS = "agentflare.addr";
+const TOKEN = "agentflare.token", ADDRESS = "agentflare.addr", KEYS = "agentflare.keys";
 
 export class SessionExpired extends Error {}
 
 export const session = {
   token: () => (typeof window === "undefined" ? null : sessionStorage.getItem(TOKEN)),
   address: () => (typeof window === "undefined" ? null : sessionStorage.getItem(ADDRESS)),
-  save(token: string, address: string) { sessionStorage.setItem(TOKEN, token); sessionStorage.setItem(ADDRESS, address); },
+  /** Keys app the session was signed in with; "" is JAW's default. */
+  keysUrl: () => (typeof window === "undefined" ? null : sessionStorage.getItem(KEYS) ?? ""),
+  save(token: string, address: string, keysUrl: string) { sessionStorage.setItem(TOKEN, token); sessionStorage.setItem(ADDRESS, address); sessionStorage.setItem(KEYS, keysUrl); },
   clear() { sessionStorage.clear(); },
 };
 

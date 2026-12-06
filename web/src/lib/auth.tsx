@@ -17,7 +17,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     api<{ jaw_api_key: string; jaw_keys_url: string }>("/api/config")
-      .then((c) => configureJaw(c.jaw_api_key, c.jaw_keys_url))
+      .then((c) => {
+        configureJaw(c.jaw_api_key, c.jaw_keys_url);
+        // A passkey account belongs to one keys app, so a session from another one can't sign here.
+        if (session.token() && session.keysUrl() !== c.jaw_keys_url) session.clear();
+      })
       .catch((e) => toast.error(`Could not load config: ${errorText(e)}`))
       .finally(() => { setAddress(session.address()); setReady(true); });
     const onExpired = () => setAddress(null);

@@ -61,7 +61,7 @@ export async function signIn() {
   const hex = `0x${[...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   const signature = await jaw().request({ method: "personal_sign", params: [hex, address] });
   const s = await api<{ token: string; address: string }>("/api/session/verify", { body: { nonce, signature } });
-  session.save(s.token, s.address);
+  session.save(s.token, s.address, keysUrl ?? "");
   return s.address;
 }
 
