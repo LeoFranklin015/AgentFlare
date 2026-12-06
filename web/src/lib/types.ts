@@ -3,7 +3,9 @@ export type Hex = `0x${string}`;
 export interface LogRow { ts: number; agent_name?: string; connection_name: string | null; kind: string; tool: string | null; verdict: "ok" | "refused"; reason: string | null }
 export interface MailRow { id: string; agent_name?: string; direction: "in" | "out"; from_addr: string; from_name: string | null; to_addr: string; subject: string | null; snippet?: string; otp_code: string | null; read_at: number | null; received_at: number }
 export interface Message extends MailRow { text: string | null; links: string[]; otp: { code: string; confidence: number } | null }
-export interface Connection { connection_name: string; agent_name?: string; app: string; consent_tx?: string | null; confirmed: number; created_at: number; scopes: string[]; status: string }
+/** An app's own session key: its daily cap on Sepolia and what it has spent today. */
+export interface AppSpend { chain: string; account: string; session_key: string; allowance_eth: string; period: string; spent_today_eth: string; remaining_eth: string; gas_balance_eth: string; expires_at: number }
+export interface Connection { connection_name: string; agent_name?: string; app: string; consent_tx?: string | null; confirmed: number; created_at: number; scopes: string[]; status: string; spend?: AppSpend | null }
 export interface Named { name: string; requests: number; refused: number }
 export interface ZoneSummary extends Named { added_at: number; agents: number; imported: boolean; names: Named[] }
 export interface ZoneAgent { name: string; live: boolean; connections: number; unread: number; email: string; mcp_url: string; hostname: string; resolver: string }

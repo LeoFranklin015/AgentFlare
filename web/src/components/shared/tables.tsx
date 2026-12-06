@@ -3,7 +3,7 @@ import { Plug, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ago, fullTime, label } from "@/lib/format";
+import { ago, fullTime, label, short } from "@/lib/format";
 import { useOwnerTx } from "@/lib/owner-tx";
 import type { Connection, LogRow } from "@/lib/types";
 import { Empty, Verdict } from "./bits";
@@ -56,7 +56,7 @@ export function AppsTable({ connections, showAgent, onChange }: { connections: C
   return (
     <Table>
       <TableHeader>
-        <TableRow><TableHead>App</TableHead>{showAgent ? <TableHead>Agent</TableHead> : null}<TableHead>Scopes</TableHead><TableHead>Status</TableHead><TableHead>Connected</TableHead><TableHead /></TableRow>
+        <TableRow><TableHead>App</TableHead>{showAgent ? <TableHead>Agent</TableHead> : null}<TableHead>Scopes</TableHead><TableHead>Spend limit</TableHead><TableHead>Status</TableHead><TableHead>Connected</TableHead><TableHead /></TableRow>
       </TableHeader>
       <TableBody>
         {connections.map((c) => {
@@ -66,6 +66,12 @@ export function AppsTable({ connections, showAgent, onChange }: { connections: C
               <TableCell><div className="font-medium">{c.app}</div><div className="font-mono text-xs text-muted-foreground">{c.connection_name}</div></TableCell>
               {showAgent ? <TableCell>{c.agent_name ? label(c.agent_name) : "—"}</TableCell> : null}
               <TableCell className="max-w-64"><div className="flex flex-wrap gap-1">{c.scopes.length ? c.scopes.map((s) => <code key={s} className="rounded bg-muted px-1.5 py-0.5 text-xs">{s}</code>) : <span className="text-muted-foreground">none</span>}</div></TableCell>
+              <TableCell className="whitespace-nowrap">{c.spend ? (
+                <div title={`Session key ${c.spend.session_key} on ${c.spend.chain}, until ${fullTime(c.spend.expires_at)}`}>
+                  <div className="text-sm">{c.spend.remaining_eth} of {c.spend.allowance_eth} ETH left today</div>
+                  <div className="font-mono text-xs text-muted-foreground">key {short(c.spend.session_key)} · gas {Number(c.spend.gas_balance_eth).toFixed(4)}</div>
+                </div>
+              ) : <span className="text-muted-foreground">Agent allowance</span>}</TableCell>
               <TableCell><Verdict ok={active}>{c.status}</Verdict></TableCell>
               <TableCell title={fullTime(c.created_at)}>{ago(c.created_at)}</TableCell>
               <TableCell className="text-right">

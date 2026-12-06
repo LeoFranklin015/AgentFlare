@@ -1,5 +1,7 @@
-import { getAddress } from "viem";
+import { getAddress, type Address } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { createSiweMessage, generateSiweNonce } from "viem/siwe";
+import { appGrant, newAppKey, openAppKey, parsePermission, parseSpend, sealedKeyOf, serializePermission, withSealedKey, type Call } from "./app-keys";
 import { encodeConnectionRecords, findOwner } from "./ens/index";
 import { isValidLabel } from "./ens/names";
 import { SCOPES } from "./shared/index";
@@ -43,7 +45,11 @@ export async function authorize(req: Request, env: Env, agent: AgentRow) {
   return Response.redirect(`${u.origin}/connect/?${consent}`, 302);
 }
 
-/** Consent API used by the consent page: start (message) -> siwe (verify owner, unsigned tx) -> complete (tx hash -> code). */
+/**
+ * Consent API used by the consent page: start (message) -> siwe (verify owner, calls to send) -> complete (tx hash -> code).
+ * With `wallet:spend` and a `spend` choice, the calls also authorize a new session key for this app; the sealed key goes
+ * back to the page and then into the OAuth code, never into the database.
+ */
 export async function consentApi(req: Request, env: Env, agent: AgentRow, step: string) {
   const b = (await req.json().catch(() => ({}))) as any;
   const p = await env.DB.prepare("SELECT * FROM oauth_pending WHERE id = ? AND agent_name = ? AND expires_at > ?").bind(String(b.id ?? ""), agent.name, now()).first<any>();
@@ -64,16 +70,30 @@ export async function consentApi(req: Request, env: Env, agent: AgentRow, step: 
     if (owner.toLowerCase() !== p.address) return err("access_denied", `only the owner of ${agent.name} (${owner}) can authorize apps`, 403);
     const c = await env.DB.prepare("SELECT client_name FROM oauth_clients WHERE client_id = ?").bind(p.client_id).first<any>();
     const connection = `${appLabel(c?.client_name ?? "app")}.${agent.name}`;
-    await env.DB.prepare("UPDATE oauth_pending SET verified = 1, connection_name = ? WHERE id = ?").bind(connection, p.id).run();
-    return json({ connection, tx: { from: p.address, to: agent.resolver_address, data: encodeConnectionRecords(connection, p.scopes, c?.client_name ?? "app") } });
+    const consent: Call = { to: agent.resolver_address, data: encodeConnectionRecords(connection, p.scopes, c?.client_name ?? "app") };
+    let calls = [consent], session: string | undefined, permission: string | null = null;
+    if (b.spend && p.scopes.split(",").includes("wallet:spend")) {
+      let spend;
+      try { spend = parseSpend(b.spend); } catch (e: any) { return err("invalid_request", e.message); }
+      const key = await newAppKey(env, connection), grant = appGrant(p.address as Address, key.address, spend.allowance, spend.gas);
+      calls = [consent, ...grant.calls]; session = key.sealed; permission = serializePermission(grant.permission);
+    }
+    await env.DB.prepare("UPDATE oauth_pending SET verified = 1, connection_name = ?, permission = ? WHERE id = ?").bind(connection, permission, p.id).run();
+    return json({ connection, tx: { from: p.address, ...consent }, calls, session });
   }
   if (step === "complete") {
     if (!p.verified || !/^0x[0-9a-fA-F]{64}$/.test(String(b.tx_hash ?? ""))) return err("invalid_request", "verified sign-in and tx_hash required");
+    let sealed: string | null = null;
+    if (p.permission) {
+      sealed = String(b.session ?? "");
+      const pk = await openAppKey(env, sealed, p.connection_name);
+      if (!pk || privateKeyToAccount(pk).address !== getAddress(parsePermission(p.permission).spender)) return err("invalid_request", "the app's session key does not match this authorization");
+    }
     const c = await env.DB.prepare("SELECT client_name FROM oauth_clients WHERE client_id = ?").bind(p.client_id).first<any>();
-    const code = randomToken(24);
+    const code = withSealedKey(randomToken(24), sealed);
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO connections (connection_name, agent_name, app, client_id, consent_tx, confirmed, created_at) VALUES (?,?,?,?,?,0,?) ON CONFLICT(connection_name) DO UPDATE SET client_id = excluded.client_id, consent_tx = excluded.consent_tx, confirmed = 0, app = excluded.app")
-        .bind(p.connection_name, agent.name, c?.client_name ?? "app", p.client_id, b.tx_hash, now()),
+      env.DB.prepare("INSERT INTO connections (connection_name, agent_name, app, client_id, consent_tx, confirmed, created_at, permission) VALUES (?,?,?,?,?,0,?,?) ON CONFLICT(connection_name) DO UPDATE SET client_id = excluded.client_id, consent_tx = excluded.consent_tx, confirmed = 0, app = excluded.app, permission = excluded.permission")
+        .bind(p.connection_name, agent.name, c?.client_name ?? "app", p.client_id, b.tx_hash, now(), p.permission ?? null),
       env.DB.prepare("INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, connection_name, agent_name, code_challenge, expires_at) VALUES (?,?,?,?,?,?,?)")
         .bind(await hashToken(env, code), p.client_id, p.redirect_uri, p.connection_name, agent.name, p.code_challenge, now() + 600),
       env.DB.prepare("DELETE FROM oauth_pending WHERE id = ?").bind(p.id),
@@ -84,8 +104,8 @@ export async function consentApi(req: Request, env: Env, agent: AgentRow, step: 
   return err("invalid_request", "unknown step", 404);
 }
 
-async function issue(env: Env, client_id: string, connection: string, agentName: string) {
-  const access = randomToken(32), refresh = randomToken(32);
+async function issue(env: Env, client_id: string, connection: string, agentName: string, sealed: string | null) {
+  const access = withSealedKey(randomToken(32), sealed), refresh = withSealedKey(randomToken(32), sealed);
   await env.DB.batch([
     env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, access), "access", client_id, connection, agentName, now() + ACCESS_TTL),
     env.DB.prepare("INSERT INTO tokens (token_hash, kind, client_id, connection_name, agent_name, expires_at) VALUES (?,?,?,?,?,?)").bind(await hashToken(env, refresh), "refresh", client_id, connection, agentName, now() + REFRESH_TTL),
@@ -101,20 +121,23 @@ export async function token(req: Request, env: Env, agent: AgentRow) {
     await env.DB.prepare("DELETE FROM oauth_codes WHERE code_hash = ?").bind(h).run();
     if (!c || c.expires_at < now() || c.client_id !== f.get("client_id") || (f.get("redirect_uri") && f.get("redirect_uri") !== c.redirect_uri)) return err("invalid_grant", "bad or expired code");
     if ((await sha256b64u(f.get("code_verifier") ?? "")) !== c.code_challenge) return err("invalid_grant", "PKCE verification failed");
-    return issue(env, c.client_id, c.connection_name, agent.name);
+    return issue(env, c.client_id, c.connection_name, agent.name, sealedKeyOf(f.get("code") ?? ""));
   }
   if (f.get("grant_type") === "refresh_token") {
     const h = await hashToken(env, f.get("refresh_token") ?? "");
     const t = await env.DB.prepare("SELECT * FROM tokens WHERE token_hash = ? AND kind = 'refresh' AND agent_name = ?").bind(h, agent.name).first<any>();
     if (!t || t.expires_at < now()) return err("invalid_grant", "bad refresh token");
     await env.DB.prepare("DELETE FROM tokens WHERE token_hash = ?").bind(h).run();
-    return issue(env, t.client_id, t.connection_name, agent.name);
+    return issue(env, t.client_id, t.connection_name, agent.name, sealedKeyOf(f.get("refresh_token") ?? ""));
   }
   return err("unsupported_grant_type", "authorization_code or refresh_token");
 }
 
-export async function bearer(req: Request, env: Env, agent: AgentRow) {
+export interface Bearer { connection_name: string; sealed_key: string | null }
+
+export async function bearer(req: Request, env: Env, agent: AgentRow): Promise<Bearer | null> {
   const m = /^Bearer\s+(.+)$/i.exec(req.headers.get("authorization") ?? "");
   if (!m) return null;
-  return env.DB.prepare("SELECT connection_name FROM tokens WHERE token_hash = ? AND kind = 'access' AND agent_name = ? AND expires_at > ?").bind(await hashToken(env, m[1]), agent.name, now()).first<{ connection_name: string }>();
+  const t = await env.DB.prepare("SELECT connection_name FROM tokens WHERE token_hash = ? AND kind = 'access' AND agent_name = ? AND expires_at > ?").bind(await hashToken(env, m[1]), agent.name, now()).first<{ connection_name: string }>();
+  return t && { connection_name: t.connection_name, sealed_key: sealedKeyOf(m[1]) };
 }

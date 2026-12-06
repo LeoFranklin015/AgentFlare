@@ -6,7 +6,8 @@ import { nameToEmailLocal } from "../ens/names";
 import { readLease, registrarOf, splitName } from "../ens/registrar";
 import { type AgentRow, decryptKey, type Env, getAgent } from "../env";
 import { client, gate } from "../gate";
-import { walletStatus } from "../wallet";
+import { parsePermission } from "../app-keys";
+import { appSpend, walletStatus } from "../wallet";
 
 export const ownAgent = async (env: Env, addr: string, name: string) => { const a = await getAgent(env, name); return a && a.owner_address.toLowerCase() === addr ? a : null; };
 
@@ -14,7 +15,7 @@ export async function agentView(env: Env, a: AgentRow) {
   const [records, live, conns, logs, msgs, accounts, wallet] = await Promise.all([
     resolveTexts(client(env), a.name, ["agent-status", "agent-context", "agent-endpoint[mcp]", "email", "agentflare-wallet"], env.UNIVERSAL_RESOLVER),
     gate(env, a),
-    env.DB.prepare("SELECT connection_name, app, consent_tx, confirmed, created_at FROM connections WHERE agent_name = ? ORDER BY created_at DESC").bind(a.name).all<any>(),
+    env.DB.prepare("SELECT connection_name, app, consent_tx, confirmed, created_at, permission FROM connections WHERE agent_name = ? ORDER BY created_at DESC").bind(a.name).all<any>(),
     env.DB.prepare("SELECT ts, connection_name, kind, tool, verdict, reason FROM logs WHERE agent_name = ? ORDER BY id DESC LIMIT 50").bind(a.name).all<any>(),
     env.DB.prepare("SELECT COUNT(*) n FROM messages WHERE agent_name = ? AND direction = 'in' AND read_at IS NULL").bind(a.name).first<{ n: number }>(),
     verifyAccounts(client(env), a.name, CHAIN, env.UNIVERSAL_RESOLVER).catch(() => []),
@@ -22,9 +23,9 @@ export async function agentView(env: Env, a: AgentRow) {
   ]);
   const { label, parent } = splitName(a.name), reg = await registrarOf(client(env), parent, label);
   const lease = reg ? await readLease(client(env), reg, label).catch(() => null) : null;
-  const connections = await Promise.all(conns.results.map(async (c) => {
-    const v = await gate(env, a, c.connection_name);
-    return { ...c, scopes: v.ok ? v.scopes : [], status: v.ok ? "active" : v.error };
+  const connections = await Promise.all(conns.results.map(async ({ permission, ...c }) => {
+    const [v, spend] = await Promise.all([gate(env, a, c.connection_name), permission ? appSpend(env, c.connection_name, parsePermission(permission)).catch(() => null) : null]);
+    return { ...c, scopes: v.ok ? v.scopes : [], status: v.ok ? "active" : v.error, spend };
   }));
   return {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,

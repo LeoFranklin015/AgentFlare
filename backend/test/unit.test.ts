@@ -65,3 +65,45 @@ describe("ENSIP-28", () => {
     expect(proofKey(11155111, acct.address)).toBe(`accounts[11155111][${acct.address.toLowerCase()}]`);
   });
 });
+
+describe("app session keys", async () => {
+  const { appGrant, newAppKey, openAppKey, parsePermission, parseSpend, sealedKeyOf, serializePermission, withSealedKey } = await import("../src/app-keys");
+  const { SPEND_PERMISSIONS_MANAGER_ABI } = await import("../../node_modules/@jaw.id/core/dist/rpc/permissions.js");
+  const env = { AGENT_KEY_ENC_KEY: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))) } as any;
+  const owner = "0x1111111111111111111111111111111111111111", spender = privateKeyToAccount(generatePrivateKey()).address;
+
+  it("opens a sealed key only for its own connection", async () => {
+    const k = await newAppKey(env, "chatgpt.research.agentflare.eth");
+    const pk = await openAppKey(env, k.sealed, "chatgpt.research.agentflare.eth");
+    expect(pk && privateKeyToAccount(pk).address).toBe(k.address);
+    expect(await openAppKey(env, k.sealed, "claude.research.agentflare.eth")).toBeNull();
+    expect(await openAppKey({ AGENT_KEY_ENC_KEY: btoa("x".repeat(32)) } as any, k.sealed, "chatgpt.research.agentflare.eth")).toBeNull();
+  });
+
+  it("carries the sealed key in tokens", () => {
+    expect(sealedKeyOf(withSealedKey("abc", "sealed-key"))).toBe("sealed-key");
+    expect(sealedKeyOf(withSealedKey("abc", null))).toBeNull();
+  });
+
+  it("validates the spend choice", () => {
+    expect(parseSpend({ allowance_eth: "0.001", gas_eth: "0.0002" })).toEqual({ allowance: 10n ** 15n, gas: 2n * 10n ** 14n });
+    expect(() => parseSpend({ allowance_eth: "0" })).toThrow();
+    expect(() => parseSpend({ allowance_eth: "2" })).toThrow();
+    expect(() => parseSpend({ allowance_eth: "abc" })).toThrow();
+    expect(() => parseSpend({ allowance_eth: "0.001", gas_eth: "1" })).toThrow();
+  });
+
+  it("grants a daily native cap to the app key and tops up its gas", () => {
+    const { permission, calls } = appGrant(owner, spender, 10n ** 15n, 10n ** 14n);
+    expect(calls).toHaveLength(2);
+    const d = decodeFunctionData({ abi: SPEND_PERMISSIONS_MANAGER_ABI, data: calls[0].data }) as any;
+    expect(d.functionName).toBe("approve");
+    expect(d.args[0].account).toBe(owner);
+    expect(d.args[0].spender).toBe(spender);
+    expect(d.args[0].spends[0]).toMatchObject({ allowance: 10n ** 15n, unit: 2, multiplier: 1 });
+    expect(d.args[0].end - d.args[0].start).toBe(30 * 86400);
+    expect(calls[1]).toEqual({ to: spender, data: "0x", value: "0x5af3107a4000" });
+    expect(parsePermission(serializePermission(permission))).toEqual(permission);
+    expect(appGrant(owner, spender, 1n, 0n).calls).toHaveLength(1);
+  });
+});
