@@ -60,8 +60,8 @@ export const agentRoutes = new Hono<AppEnv>()
       const registered = g.resolverOnChain?.toLowerCase() === pend.resolver_address.toLowerCase();
       const deployed = ((await pc.getCode({ address: pend.resolver_address })) ?? "0x").length > 2;
       if (registered || deployed) {
-        const txs = await buildResumeTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey: pend.agent_key_address, resolver: pend.resolver_address, registered, live: g.agentKeyLive });
-        return json({ name, resolver: pend.resolver_address, agent_key: pend.agent_key_address, resume: true, txs: txs.map((t) => ({ ...t, from: addr })) });
+        const r = await buildResumeTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey: pend.agent_key_address, resolver: pend.resolver_address, registered, live: g.agentKeyLive });
+        return json({ name, resolver: pend.resolver_address, agent_key: pend.agent_key_address, resume: true, txs: r.txs.map((t) => ({ ...t, from: addr })), followup: r.followup.map((t) => ({ ...t, from: addr })) });
       }
     }
     if (await findOwner(pc, name, env.UNIVERSAL_RESOLVER)) return json({ error: `${name} is already registered` }, 409);
@@ -70,7 +70,7 @@ export const agentRoutes = new Hono<AppEnv>()
       const expiresAt = BigInt(now() + CONSENT_TTL), signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(name, CHAIN, CHAIN, agentKey, expiresAt));
       const r = await buildCreateTxs(pc, { owner: addr as `0x${string}`, parent, label, agentKey, mcpUrl: `https://${host}/mcp`, email: `${local}@${env.MAIL_DOMAIN}`, context: String(b.context ?? `Agentflare agent ${name}`).slice(0, 280), consent: { expiresAt, signature } });
       await env.DB.prepare("INSERT OR REPLACE INTO agents_pending (name, owner_address, agent_key_address, agent_key_enc, resolver_address, created_at) VALUES (?,?,?,?,?,?)").bind(name, addr, agentKey, await encryptKey(env, pk), r.resolver, now()).run();
-      return json({ name, resolver: r.resolver, agent_key: agentKey, txs: r.txs.map((t) => ({ ...t, from: addr })) });
+      return json({ name, resolver: r.resolver, agent_key: agentKey, txs: r.txs.map((t) => ({ ...t, from: addr })), followup: r.followup.map((t) => ({ ...t, from: addr })) });
     } catch (e: any) { return json({ error: `could not build transactions: ${e.shortMessage ?? e.message}` }, 400); }
   })
   .get("/api/names/check", async (c) => {

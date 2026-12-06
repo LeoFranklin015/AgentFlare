@@ -25,9 +25,14 @@ export default function CreateAgentPage() {
   const create = async () => {
     setBusy("Preparing…");
     try {
-      const p = await api<{ name: string; txs: Tx[] }>("/api/agents/prepare", { body: { parent: zone, label: labelValue, context: form.context.trim() || undefined, lease_days: Number(form.lease_days) } });
+      const p = await api<{ name: string; txs: Tx[]; followup?: Tx[] }>("/api/agents/prepare", { body: { parent: zone, label: labelValue, context: form.context.trim() || undefined, lease_days: Number(form.lease_days) } });
       setBusy("Sending from your JAW account…");
-      if (!(await send(p.txs, "Transactions confirmed"))) { setBusy(null); return; }
+      if (!(await send(p.txs, p.followup?.length ? "Name registered" : "Transactions confirmed"))) { setBusy(null); return; }
+      // The second batch calls the contracts the first one deployed.
+      if (p.followup?.length) {
+        setBusy("Linking the app registry and switching the agent on…");
+        if (!(await send(p.followup, "Agent switched on"))) { setBusy(null); return; }
+      }
       setBusy("Waiting for ENS…");
       await confirmAgent(p.name, 20, 4000, 4000);
       await refresh();

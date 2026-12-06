@@ -13,6 +13,6 @@ const label = process.env.LABEL ?? "scout";
 const prep = await post("/api/agents/prepare", { parent: process.env.PARENT ?? "agentflare.eth", label, context: process.env.CONTEXT ?? "Scout agent created from the Agentflare console", lease_days: Number(process.env.LEASE_DAYS ?? 30) });
 console.log("prepare:", prep.status, prep.error ?? `${prep.name} resolver=${prep.resolver} txs=${prep.txs?.length}`);
 if (!prep.txs) process.exit(1);
-for (const t of prep.txs) { const h = await wallet.sendTransaction({ to: t.to, data: t.data }); const rc = await pub.waitForTransactionReceipt({ hash: h }); console.log(`  ${rc.status} ${t.label} ${h}`); }
+for (const t of [...prep.txs, ...(prep.followup ?? [])]) { const h = await wallet.sendTransaction({ to: t.to, data: t.data }); const rc = await pub.waitForTransactionReceipt({ hash: h }); console.log(`  ${rc.status} ${t.label} ${h}`); }
 for (let i = 0; i < 8; i++) { const c = await post("/api/agents/confirm", { name: prep.name }); if (c.status === 200) { console.log("confirm:", c); break; } console.log("confirm wait:", c.error); await new Promise((r) => setTimeout(r, 6000)); }
 console.log("agents:", JSON.stringify((await (await fetch(B + "/api/agents", { headers: { authorization: `Bearer ${tok}` } })).json() as any).agents.map((a: any) => [a.name, a.live])));
