@@ -84,7 +84,7 @@ REGISTRY_IMPL=0x0822d199699f0a9D378617817a1439663234a126 forge test
 |---|---|---|---|
 | `agentflare.eth` registry | Current registrar | Registrar, Renew | Create agents and renew their leases |
 | | Earlier registrars | Renew | Renew leases of agents they created |
-| `<agent>.agentflare.eth` | Owner | Unregister | Delete the agent for good. No Set Resolver, Transfer or Renew, so the lease and guardians cannot be bypassed |
+| `<agent>.<parent>` (agentflare.eth or an imported name) | Owner | Unregister | Delete the agent for good. No Set Resolver, Transfer or Renew, so the lease and guardians cannot be bypassed |
 | Agent's registry | Owner | Registrar, Renew, Unregister (and admin) | Connect, renew and disconnect app subnames. The registrar keeps nothing here |
 | Agent's resolver | Owner | Every record role (and admin) | Edit any record |
 | | Agent key | Set Text on `agent-status` only | Its liveness switch |

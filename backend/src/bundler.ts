@@ -25,7 +25,7 @@ export function sessionScope() {
   const factory = contract("VerifiableFactory");
   calls.push({ target: getAddress(factory.address), selector: sel(factory.abi as Abi, "deployProxy"), checker: ZERO });
   for (const f of ["multicall", "setText", "setAddress", "setData", "grantSetterRoles", "revokeRoles"]) calls.push({ target: ANY_TARGET, selector: sel(resolverAbi as Abi, f), checker });
-  calls.push({ target: ANY_TARGET, selector: sel(contract("UserRegistryImpl").abi as Abi, "register"), checker });
+  for (const f of ["register", "setParent", "revokeRootRoles"]) calls.push({ target: ANY_TARGET, selector: sel(contract("UserRegistryImpl").abi as Abi, f), checker });
   return { chainId: 11155111, manager: PERMISSIONS_MANAGER, calls, version: keccak256(toHex(JSON.stringify(calls))).slice(0, 18) };
 }
 

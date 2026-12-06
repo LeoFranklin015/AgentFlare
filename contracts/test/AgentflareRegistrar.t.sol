@@ -84,6 +84,8 @@ contract AgentflareRegistrarTest is Test {
         assertEq(apps.roles(0, owner), appRoles);
         assertEq(apps.roles(0, address(reg)), 0, "registrar keeps nothing on the app registry");
         assertEq(apps.roles(0, agentKey), 0);
+        assertEq(IReg(resolver).roles(0, address(reg)), (1 << 4) << 128, "registrar keeps only set-text admin on the resolver");
+        assertEq(IReg(resolver).roles(reg.STATUS_RESOURCE(), agentKey), 1 << 4);
 
         vm.expectRevert();
         vm.prank(agentKey);
