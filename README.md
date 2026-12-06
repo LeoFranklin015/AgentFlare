@@ -13,8 +13,8 @@ Agentflare sits in front of an AI agent the way Cloudflare sits in front of a do
 
 ## What it does
 
-1. **Create an agent from an ENSv2 name.** One transaction to `AgentflareRegistrar` creates `<label>.agentflare.eth`: a fresh `PermissionedResolver`, its records, an ENSIP-28 proof for the agent key, a soulbound subname with a lease, and the agent key's liveness role.
-2. **Connect any MCP client** (Claude, ChatGPT, MCP Inspector) with OAuth 2.1: discovery, dynamic client registration, PKCE, refresh tokens. The owner's consent is written to ENS as a connection name (`claude.research.agentflare.eth`) carrying the app's scopes.
+1. **Create an agent from an ENSv2 name.** One transaction to `AgentflareRegistrar` creates `<label>.agentflare.eth`: a fresh `PermissionedResolver`, its records, an ENSIP-28 proof for the agent key, a soulbound subname with a lease, the agent's own app registry, and the agent key's liveness role.
+2. **Connect any MCP client** (Claude, ChatGPT, MCP Inspector) with OAuth 2.1: discovery, dynamic client registration, PKCE, refresh tokens. The owner's consent registers the app as a real subname in the agent's registry (`claude.research.agentflare.eth`) and writes the app's scopes on it.
 3. **Give it an inbox.** Cloudflare Email Routing delivers to the Worker; Resend sends. MCP tools read mail, wait for one-time codes and send mail to an address or an ENS name. Mail bodies are returned as untrusted external content.
 4. **Revoke one app** by clearing that connection's `agentflare-scopes` record. Its next call gets `app_revoked`; other apps keep working.
 5. **Revoke the whole agent** by removing the agent key's role on the `agent-status` record (owner, or a guardian). Every app gets `agent_revoked` and inbound mail is rejected with SMTP 550.
@@ -67,7 +67,8 @@ cd contracts
 forge install foundry-rs/forge-std --no-git
 SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
 PARENT_REGISTRY=0x4bc6e60Eb135bE8A29009c7990136916fd3cc931 PARENT_OWNER=0xE08224B2CfaF4f27E2DC7cB3f6B99AcC68Cf06c0 \
-FACTORY=0xDa70306C98E97eCe36F997a21368e53298572991 RESOLVER_IMPL=0x115eb53F0c60696633855F90b138178Fb40b2b2C forge test
+FACTORY=0xDa70306C98E97eCe36F997a21368e53298572991 RESOLVER_IMPL=0x115eb53F0c60696633855F90b138178Fb40b2b2C \
+REGISTRY_IMPL=0x0822d199699f0a9D378617817a1439663234a126 forge test
 ```
 
 ## ENS records and roles
@@ -77,7 +78,17 @@ FACTORY=0xDa70306C98E97eCe36F997a21368e53298572991 RESOLVER_IMPL=0x115eb53F0c606
 | `research.agentflare.eth` | `agent-status` text, plus `ROLE_SET_TEXT` on it for the agent key | Liveness. Removing the role is the kill switch |
 | | `agent-context`, `agent-endpoint[mcp]`, `email`, `addr` | Description, MCP URL, inbox, agent key |
 | | `accounts-chains`, `accounts[11155111]`, `accounts[11155111][<key>]` (data) | ENSIP-28 owned account with EIP-712 proof |
-| `claude.research.agentflare.eth` (data-only, same resolver) | `agentflare-scopes`, `agentflare-app` | One app's consent and scopes. Empty scopes = app revoked |
+| `claude.research.agentflare.eth` (registered in the agent's registry, same resolver) | `agentflare-scopes`, `agentflare-app` | One app's consent and scopes. Empty scopes = app revoked |
+
+| Where | Who | Role | Why |
+|---|---|---|---|
+| `agentflare.eth` registry | Current registrar | Registrar, Renew | Create agents and renew their leases |
+| | Earlier registrars | Renew | Renew leases of agents they created |
+| `<agent>.agentflare.eth` | Owner | Unregister | Delete the agent for good. No Set Resolver, Transfer or Renew, so the lease and guardians cannot be bypassed |
+| Agent's registry | Owner | Registrar, Renew, Unregister (and admin) | Connect, renew and disconnect app subnames. The registrar keeps nothing here |
+| Agent's resolver | Owner | Every record role (and admin) | Edit any record |
+| | Agent key | Set Text on `agent-status` only | Its liveness switch |
+| | Registrar | Set Text admin on `agent-status` only | Guardians switch the agent off; the owner switches it on |
 | | `agentflare-wallet` text | The owner's JAW smart account the agent spends from (optional, set from the console) |
 | `hoodiehut.eth` | records + ENSIP-28 proof | Lets the agent verify the shop with `identity_verify` |
 | Imported `example.eth` (its subregistry) | root `ROLE_REGISTRAR` + `ROLE_RENEW`, no admin roles | Optional operator (e.g. the owner's JAW account) that can create and renew agent subnames; the owner keeps the name and can revoke |

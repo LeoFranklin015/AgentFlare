@@ -13,13 +13,16 @@ const raw = process.env.SEPOLIA_TEST_PRIVATE_KEY!.trim(), owner = privateKeyToAc
 const pc = makeClient(RPC), wc = createWalletClient({ account: owner, chain: sepolia, transport: http(RPC) });
 const art = JSON.parse(fs.readFileSync("contracts/out/AgentflareRegistrar.sol/AgentflareRegistrar.json", "utf8"));
 const eth = contract("ETHRegistry"), registry = getAddress((await pc.readContract({ ...eth, functionName: "getSubregistry", args: [PARENT.split(".")[0]] } as any)) as string);
-const hash = await wc.deployContract({ abi: art.abi, bytecode: art.bytecode.object, args: [registry, contract("VerifiableFactory").address, contract("PermissionedResolverImpl").address, dnsEncode(PARENT), MAX_LEASE, MAX_AGENTS, SPONSOR] });
+// Doubled fees and the latest (not pending) nonce, so a stuck earlier deploy is replaced instead of queued behind.
+const fees = await pc.estimateFeesPerGas(), gas = { maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas * 2n };
+const nonce = await pc.getTransactionCount({ address: owner.address, blockTag: "latest" });
+const hash = await wc.deployContract({ ...gas, nonce, abi: art.abi, bytecode: art.bytecode.object, args: [registry, contract("VerifiableFactory").address, contract("PermissionedResolverImpl").address, contract("UserRegistryImpl").address, dnsEncode(PARENT), MAX_LEASE, MAX_AGENTS, SPONSOR] });
 const rc = await pc.waitForTransactionReceipt({ hash });
 const registrar = getAddress(rc.contractAddress!);
 console.log("registrar", registrar, hash);
 await new Promise((r) => setTimeout(r, 5000));
 const grantAbi = [{ type: "function", name: "grantRootRoles", inputs: [{ type: "uint256" }, { type: "address" }], outputs: [{ type: "bool" }], stateMutability: "nonpayable" }] as const;
-const g = await wc.writeContract({ address: registry, abi: grantAbi, functionName: "grantRootRoles", args: [(1n << 0n) | (1n << 16n), registrar] });
+const g = await wc.writeContract({ ...gas, nonce: nonce + 1, address: registry, abi: grantAbi, functionName: "grantRootRoles", args: [(1n << 0n) | (1n << 16n), registrar] });
 await pc.waitForTransactionReceipt({ hash: g });
 console.log("granted REGISTRAR|RENEW", g);
 const out = "backend/src/ens/gen/agentflare.sepolia.json", cur = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : { registrars: {} };

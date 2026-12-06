@@ -9,6 +9,15 @@ interface IExtendedResolver { function resolve(bytes calldata name, bytes callda
 interface ITextResolver { function text(bytes32 node, string calldata key) external view returns (string memory); }
 
 interface IEAC { function grantRootRoles(uint256 roleBitmap, address account) external returns (bool); function hasRootRoles(uint256, address) external view returns (bool); }
+interface IReg {
+    function roles(uint256 anyId, address account) external view returns (uint256);
+    function getSubregistry(string calldata label) external view returns (address);
+    function getParent() external view returns (address, string memory);
+    function register(string calldata label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expiry) external returns (uint256);
+    function unregister(uint256 anyId) external;
+    function findOwner(string calldata label) external view returns (address);
+    function getResolver(string calldata label) external view returns (address);
+}
 
 /// @dev Runs on a Sepolia fork against the live ENSv2 deployment and the real agentflare.eth UserRegistry.
 contract AgentflareRegistrarTest is Test {
@@ -25,7 +34,7 @@ contract AgentflareRegistrarTest is Test {
         registry = IPermissionedRegistry(vm.envAddress("PARENT_REGISTRY"));
         owner = vm.envAddress("PARENT_OWNER");
         agentKey = vm.addr(keyPk);
-        reg = new AgentflareRegistrar(registry, IVerifiableFactory(vm.envAddress("FACTORY")), vm.envAddress("RESOLVER_IMPL"), hex"0a6167656e74666c6172650365746800", 90 days, 3, sponsor);
+        reg = new AgentflareRegistrar(registry, IVerifiableFactory(vm.envAddress("FACTORY")), vm.envAddress("RESOLVER_IMPL"), vm.envAddress("REGISTRY_IMPL"), hex"0a6167656e74666c6172650365746800", 90 days, 3, sponsor);
         vm.prank(owner);
         IEAC(address(registry)).grantRootRoles((1 << 0) | (1 << 16), address(reg));
     }
@@ -56,6 +65,40 @@ contract AgentflareRegistrarTest is Test {
         assertEq(_text(resolver, label, "email"), "t@x.y");
         assertTrue(IEAC(resolver).hasRootRoles(1 << 4, owner));
         assertFalse(IEAC(resolver).hasRootRoles(1 << 4, address(reg)));
+    }
+
+    function test_rolesAreTight_andAppsAreSubnames() public {
+        string memory label = string.concat("r", vm.toString(block.timestamp));
+        AgentflareRegistrar.CreateParams memory p = _params(label, 7 days);
+        vm.prank(owner);
+        address resolver = reg.createAgent(p);
+        uint256 id = uint256(keccak256(bytes(label)));
+        assertEq(IReg(address(registry)).roles(id, owner), 1 << 12, "owner holds only unregister on the agent name");
+        assertEq(IReg(address(registry)).roles(id, address(reg)), 0);
+        IReg apps = IReg(registry.getSubregistry(label));
+        assertTrue(address(apps) != address(0), "agent has its own registry");
+        (address parent, string memory childLabel) = apps.getParent();
+        assertEq(parent, address(registry));
+        assertEq(childLabel, label);
+        uint256 appRoles = ((1 << 0) | (1 << 12) | (1 << 16)) * ((1 << 128) + 1);
+        assertEq(apps.roles(0, owner), appRoles);
+        assertEq(apps.roles(0, address(reg)), 0, "registrar keeps nothing on the app registry");
+        assertEq(apps.roles(0, agentKey), 0);
+
+        vm.expectRevert();
+        vm.prank(agentKey);
+        apps.register("rogue", agentKey, address(0), resolver, 0, uint64(block.timestamp + 1 days));
+        vm.prank(owner);
+        apps.register("chatgpt", owner, address(0), resolver, 0, uint64(block.timestamp + 7 days));
+        assertEq(apps.findOwner("chatgpt"), owner);
+        assertEq(apps.getResolver("chatgpt"), resolver);
+        vm.prank(owner);
+        apps.unregister(uint256(keccak256("chatgpt")));
+        assertEq(apps.findOwner("chatgpt"), address(0));
+
+        vm.prank(owner);
+        IReg(address(registry)).unregister(id);
+        assertEq(registry.findOwner(label), address(0), "owner can delete the agent for good");
     }
 
     function _text(address resolver, string memory label, string memory key) internal view returns (string memory) {

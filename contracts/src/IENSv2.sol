@@ -19,6 +19,14 @@ interface IPermissionedRegistry {
     function findOwner(string calldata label) external view returns (address);
     function getResolver(string calldata label) external view returns (address);
     function hasRootRoles(uint256 roleBitmap, address account) external view returns (bool);
+    function getSubregistry(string calldata label) external view returns (address);
+}
+
+/// @notice Stock ENSv2 UserRegistry: a PermissionedRegistry deployed per name through the VerifiableFactory.
+interface IUserRegistry {
+    function initialize(Grant[] calldata grants) external;
+    function setParent(address parent, string calldata label) external;
+    function revokeRootRoles(uint256 roleBitmap, address account) external returns (bool);
 }
 
 interface IPermissionedResolver {

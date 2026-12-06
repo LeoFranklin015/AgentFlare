@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Grant, IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory} from "./IENSv2.sol";
+import {Grant, IPermissionedRegistry, IPermissionedResolver, IUserRegistry, IVerifiableFactory} from "./IENSv2.sol";
 
 /// @title AgentflareRegistrar
 /// @notice Registration policy for AI agents under one ENSv2 name, written as code.
@@ -9,9 +9,13 @@ import {Grant, IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory}
 ///         ENSv2 VerifiableFactory, PermissionedResolver and PermissionedRegistry.
 /// @dev Mechanics:
 ///      - One transaction creates an agent: deploys its PermissionedResolver with records, verifies and writes the
-///        agent key's ENSIP-28 consent, registers the subname and grants the agent key its liveness role.
-///      - Agent names are soulbound: the owner receives no registry roles, so the name cannot be transferred or
-///        repointed to another resolver.
+///        agent key's ENSIP-28 consent, deploys the agent's own UserRegistry for app subnames, registers the subname
+///        and grants the agent key its liveness role.
+///      - Agent names are soulbound: on the name itself the owner receives only ROLE_UNREGISTER (delete the agent
+///        for good), so the name cannot be transferred, renewed around the lease or repointed to another resolver.
+///      - App logins are real subnames of the agent (e.g. chatgpt.<agent>). The owner holds ROLE_REGISTRAR,
+///        ROLE_RENEW and ROLE_UNREGISTER (with admin) on the agent's registry, so only the owner connects or
+///        disconnects an app. The registrar keeps no role on it.
 ///      - The lease is the name's ENSv2 expiry. An expired name stops resolving, so the agent goes dark with no
 ///        off-chain action (a dead-man's switch). Only the owner renews, never beyond `maxLease` from now.
 ///      - Guardians appointed by the owner can only pull the brake (revoke the liveness role). Only the owner
@@ -24,7 +28,13 @@ import {Grant, IPermissionedRegistry, IPermissionedResolver, IVerifiableFactory}
 contract AgentflareRegistrar {
     /// @dev Role bits from contracts-v2 RegistryRolesLib / PermissionedResolverLib.
     uint256 internal constant REG_ROLE_REGISTRAR = 1 << 0;
+    uint256 internal constant REG_ROLE_SET_PARENT = 1 << 8;
+    uint256 internal constant REG_ROLE_UNREGISTER = 1 << 12;
     uint256 internal constant REG_ROLE_RENEW = 1 << 16;
+    /// @dev Roles on the agent's app registry, with their admin counterparts; handed to the agent owner.
+    uint256 internal constant APP_OWNER_ROLES = (REG_ROLE_REGISTRAR | REG_ROLE_RENEW | REG_ROLE_UNREGISTER) * ((1 << 128) + 1);
+    /// @dev Temporary role, with its admin, the registrar uses to link a new app registry to its agent name.
+    uint256 internal constant LINK_ROLES = REG_ROLE_SET_PARENT * ((1 << 128) + 1);
     uint256 internal constant RES_ROLE_SET_TEXT = 1 << 4;
     uint256 internal constant RES_ROLE_SET_TEXT_ADMIN = RES_ROLE_SET_TEXT << 128;
     /// @dev Every resolver role (address, text, contenthash, abi, interface, name, data, link, upgrade) with its
@@ -49,6 +59,8 @@ contract AgentflareRegistrar {
     IPermissionedRegistry public immutable REGISTRY;
     IVerifiableFactory public immutable FACTORY;
     address public immutable RESOLVER_IMPL;
+    /// @notice The UserRegistry implementation each agent's app registry is a proxy of.
+    address public immutable REGISTRY_IMPL;
     /// @notice DNS-encoded parent name, e.g. agentflare.eth.
     bytes public PARENT_DNS;
     uint64 public immutable MAX_LEASE;
@@ -87,14 +99,16 @@ contract AgentflareRegistrar {
     /// @param registry The parent's UserRegistry (stock ENSv2 PermissionedRegistry).
     /// @param factory The ENSv2 VerifiableFactory.
     /// @param resolverImpl The PermissionedResolver implementation.
+    /// @param registryImpl The UserRegistry implementation for each agent's app registry.
     /// @param parentDns DNS-encoded parent name.
     /// @param maxLease Longest lease, in seconds, from the time of creation or renewal.
     /// @param maxAgentsPerOwner Cap on live and lapsed agents per owner; 0 for no cap.
     /// @param sponsor Account allowed to create agents on an owner's behalf; zero for none.
-    constructor(IPermissionedRegistry registry, IVerifiableFactory factory, address resolverImpl, bytes memory parentDns, uint64 maxLease, uint32 maxAgentsPerOwner, address sponsor) {
+    constructor(IPermissionedRegistry registry, IVerifiableFactory factory, address resolverImpl, address registryImpl, bytes memory parentDns, uint64 maxLease, uint32 maxAgentsPerOwner, address sponsor) {
         REGISTRY = registry;
         FACTORY = factory;
         RESOLVER_IMPL = resolverImpl;
+        REGISTRY_IMPL = registryImpl;
         PARENT_DNS = parentDns;
         MAX_LEASE = maxLease;
         MAX_AGENTS_PER_OWNER = maxAgentsPerOwner;
@@ -144,7 +158,8 @@ contract AgentflareRegistrar {
         _checkConsent(namehash(dns), p);
         resolver = _deployResolver(owner, dns, p);
         uint64 expiry = uint64(block.timestamp) + p.lease;
-        REGISTRY.register(p.label, owner, address(0), resolver, 0, expiry);
+        address apps = _deployAppRegistry(owner, p.label);
+        REGISTRY.register(p.label, owner, apps, resolver, REG_ROLE_UNREGISTER, expiry);
         if (prev != owner) agentCount[owner]++;
         agents[id] = Agent(owner, resolver, p.agentKey);
         emit AgentCreated(p.label, owner, p.agentKey, resolver, expiry);
@@ -167,6 +182,21 @@ contract AgentflareRegistrar {
         r.grantSetterRoles(_statusSetter(dns), p.agentKey);
         r.grantRootRoles(RES_OWNER_ROLES, owner);
         r.revokeRootRoles(RES_OWNER_ROLES & ~RES_ROLE_SET_TEXT_ADMIN, address(this));
+    }
+
+    /// @dev Deploys the agent's UserRegistry with the owner's app roles, links it to the agent name, then drops the
+    ///      registrar's temporary link role so it holds nothing on the new registry.
+    function _deployAppRegistry(address owner, string calldata label) private returns (address apps) {
+        Grant[] memory grants = new Grant[](2);
+        grants[0] = Grant(owner, APP_OWNER_ROLES);
+        grants[1] = Grant(address(this), LINK_ROLES);
+        apps = FACTORY.deployProxy(
+            REGISTRY_IMPL,
+            uint256(keccak256(abi.encode("apps", label, owner, block.number))),
+            abi.encodeCall(IUserRegistry.initialize, (grants))
+        );
+        IUserRegistry(apps).setParent(address(REGISTRY), label);
+        IUserRegistry(apps).revokeRootRoles(LINK_ROLES, address(this));
     }
 
     /// @notice Extends the lease; only the agent owner, never past `MAX_LEASE` from now.

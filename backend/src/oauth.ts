@@ -2,6 +2,7 @@ import { getAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSiweMessage, generateSiweNonce } from "viem/siwe";
 import { appGrant, keyGas, newAppKey, openAppKey, parsePermission, parsePolicy, sealedKeyOf, serializePermission, withSealedKey, type Call } from "./app-keys";
+import { appRegisterCall } from "./ens/apps";
 import { encodeConnectionRecords, findOwner } from "./ens/index";
 import { isValidLabel } from "./ens/names";
 import { SCOPES } from "./shared/index";
@@ -71,13 +72,14 @@ export async function consentApi(req: Request, env: Env, agent: AgentRow, step: 
     const c = await env.DB.prepare("SELECT client_name FROM oauth_clients WHERE client_id = ?").bind(p.client_id).first<any>();
     const connection = `${appLabel(c?.client_name ?? "app")}.${agent.name}`;
     const consent: Call = { to: agent.resolver_address, data: encodeConnectionRecords(connection, p.scopes, c?.client_name ?? "app") };
-    let calls = [consent], session: string | undefined, permission: string | null = null;
+    const register = await appRegisterCall(client(env), { connection, agentName: agent.name, owner: getAddress(p.address), resolver: agent.resolver_address as Address });
+    let calls: Call[] = register ? [register, consent] : [consent], session: string | undefined, permission: string | null = null;
     if (b.spend && p.scopes.split(",").includes("wallet:spend")) {
       let policy;
       try { policy = parsePolicy(b.spend); } catch (e: any) { return err("invalid_request", e.message); }
       const gas = keyGas(await client(env).getGasPrice());
       const key = await newAppKey(env, connection), grant = appGrant(p.address as Address, key.address, policy, gas);
-      calls = [consent, ...grant.calls]; session = key.sealed; permission = serializePermission(grant.permission);
+      calls = [...calls, ...grant.calls]; session = key.sealed; permission = serializePermission(grant.permission);
     }
     await env.DB.prepare("UPDATE oauth_pending SET verified = 1, connection_name = ?, permission = ? WHERE id = ?").bind(connection, permission, p.id).run();
     return json({ connection, tx: { from: p.address, ...consent }, calls, session });

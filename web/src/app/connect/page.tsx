@@ -14,6 +14,13 @@ import { connectInjected, sendInjected } from "@/lib/injected";
 import { connect, jaw, SEPOLIA, sendCallsAndWait } from "@/lib/jaw";
 import type { Hex, Tx } from "@/lib/types";
 
+/** Sends the consent calls one transaction at a time from a browser wallet; returns the last hash. */
+async function sendEach(from: Hex, calls: { to: Hex; data: Hex }[]): Promise<Hex> {
+  let hash: Hex = "0x";
+  for (const c of calls) hash = await sendInjected({ from, to: c.to, data: c.data });
+  return hash;
+}
+
 const CONSENT_CALL_GAS = 900_000n;
 /** The consent batch with the app's spend permission and its key's gas. */
 const CONSENT_WITH_KEY_CALL_GAS = 1_500_000n;
@@ -106,9 +113,9 @@ export default function ConnectPage() {
         ? await jaw().request({ method: "personal_sign", params: [toHex(message), address] })
         : await (window as unknown as { ethereum: { request(a: object): Promise<unknown> } }).ethereum.request({ method: "personal_sign", params: [toHex(message), address] });
       const withKey = wallet === "jaw" && spending;
-      const { tx, calls, session, connection: conn } = await post<{ tx: Tx; calls: { to: Hex; data: Hex; value?: Hex }[]; session?: string; connection: string }>("siwe", { signature, ...(withKey && { spend: spendRequest(policy) }) });
+      const { calls, session, connection: conn } = await post<{ tx: Tx; calls: { to: Hex; data: Hex; value?: Hex }[]; session?: string; connection: string }>("siwe", { signature, ...(withKey && { spend: spendRequest(policy) }) });
       setStatus({ text: withKey ? `Confirm the ENS consent and ${app}'s spend limit…` : `Confirm the ENS transaction for ${conn}…` });
-      const tx_hash = wallet === "jaw" ? await sendCallsAndWait(SEPOLIA, address, calls, session ? CONSENT_WITH_KEY_CALL_GAS : CONSENT_CALL_GAS) : await sendInjected({ ...tx, from: address as Hex });
+      const tx_hash = wallet === "jaw" ? await sendCallsAndWait(SEPOLIA, address, calls, session ? CONSENT_WITH_KEY_CALL_GAS : CONSENT_CALL_GAS) : await sendEach(address as Hex, calls);
       const { redirect } = await post<{ redirect: string }>("complete", { tx_hash, session });
       setStatus({ text: "Authorized. Returning to the app…" });
       location.href = redirect;
