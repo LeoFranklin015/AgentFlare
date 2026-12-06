@@ -22,7 +22,7 @@ export function AgentsTable({ agents, search, compact }: { agents: Row[]; search
             {rows.map((a) => (
               <TableRow key={a.name}>
                 <TableCell>{a.mine === false ? <span className="font-semibold">{a.name}</span> : <Link className="font-semibold text-primary hover:underline" href={href.agent(a.name)}>{a.name}</Link>}<div className="flex items-center gap-1 text-xs text-muted-foreground">{a.email}<CopyButton value={a.email} /></div></TableCell>
-                <TableCell><div className="flex items-center gap-2"><LiveBadge live={a.live} />{a.mine === false ? <Verdict>Read-only</Verdict> : null}</div></TableCell>
+                <TableCell><div className="flex items-center gap-2"><LiveBadge live={a.live} />{a.mine === false ? <Verdict>View only</Verdict> : null}</div></TableCell>
                 {compact ? null : <TableCell><div className="flex items-center gap-1 font-mono text-xs"><span className="max-w-56 truncate">{a.mcp_url.replace(/^https:\/\//, "")}</span><CopyButton value={a.mcp_url} /></div></TableCell>}
                 <TableCell className="text-right tabular-nums">{a.connections}</TableCell>
                 <TableCell className="text-right tabular-nums">{a.unread}</TableCell>

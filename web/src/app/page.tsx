@@ -62,8 +62,8 @@ function DomainRow({ z }: { z: ZoneSummary }) {
     <Link href={href.zone(z.name)} className="flex items-center gap-3.5 border-b border-border-soft px-5 py-3 last:border-b-0 hover:bg-[#fafafa] hover:no-underline">
       <Initial name={z.name} tone="domain" />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2"><span className="truncate font-semibold text-primary">{z.name}</span>{shared ? <Verdict>Shared · read-only</Verdict> : <Verdict ok>Imported</Verdict>}</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{shared ? `Agentflare's own name · ${plural(z.all_agents ?? 0, "agent")} from every account` : `ENSv2 · Sepolia · ${plural(z.agents, "agent")}`}</div>
+        <div className="flex items-center gap-2"><span className="truncate font-semibold text-primary">{z.name}</span>{shared ? <Verdict>View only (demo)</Verdict> : <Verdict ok>Imported</Verdict>}</div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{shared ? `Demo name · ${plural(z.all_agents ?? 0, "agent")} from every account` : `ENSv2 · Sepolia · ${plural(z.agents, "agent")}`}</div>
       </div>
       {shared ? <Requests n={z.all_requests ?? 0} refused={0} /> : <Requests n={z.requests} refused={z.refused} />}
     </Link>

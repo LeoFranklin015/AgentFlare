@@ -78,7 +78,7 @@ function Sidebar() {
     }
     return (
       <nav>
-        <SidebarHeader name={current.zone} sub={z?.shared && !z.imported ? "Agentflare's shared name" : "ENSv2 · Sepolia"} />
+        <SidebarHeader name={current.zone} sub={z?.shared && !z.imported ? "View only (demo)" : "ENSv2 · Sepolia"} />
         {SECTIONS.filter(([s]) => s !== "settings" || z?.imported).map(([s, title, icon]) => (
           <NavLink key={s} to={href.zone(current.zone, s)} active={current.section === s} icon={icon}>{title}</NavLink>
         ))}
@@ -90,7 +90,7 @@ function Sidebar() {
     <nav>
       <NavLink to={href.home()} active={path === "/"} icon={Home}>Account home</NavLink>
       <NavGroup title="Domains" count={domains.length}>
-        {domains.map((z) => <NavLink key={z.name} to={href.zone(z.name)} active={false} icon={Globe} tag={z.shared && !z.imported ? "Shared" : undefined}>{z.name}</NavLink>)}
+        {domains.map((z) => <NavLink key={z.name} to={href.zone(z.name)} active={false} icon={Globe} tag={z.shared && !z.imported ? "Demo" : undefined}>{z.name}</NavLink>)}
       </NavGroup>
       <NavGroup title="Agents" to={href.agents()} count={agents.length}>
         {agents.length ? agents.map((n) => <NavLink key={n.name} to={href.agent(n.name)} active={false} icon={Bot}>{n.name}</NavLink>)
