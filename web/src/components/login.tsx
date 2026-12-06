@@ -61,7 +61,7 @@ export function Login() {
             <span className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/10 px-3 py-1 text-xs font-medium tracking-wide text-white">
               <Brand src="ens" size={12} />Built on ENS
             </span>
-            <h1 className="mt-6 text-[44px] leading-[1.05] font-medium tracking-[-0.02em] text-white text-balance md:text-[76px]">The network layer for your agent</h1>
+            <h1 className="mt-6 text-[44px] leading-[1.05] font-medium tracking-[-0.02em] text-white text-balance md:text-[76px]">The network layer<span className="text-white/70"> for your agent</span></h1>
             <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-white/90">One ENS name gives your agent an identity, an inbox, app logins and a wallet with limits. You can turn any of it off on-chain.</p>
             <button type="button" onClick={signIn} disabled={signingIn} className="mt-9 inline-flex items-center gap-2 rounded-full bg-[#fffaf2] px-7 py-3.5 text-[15px] font-medium text-[#1b1b1b] shadow-[0_10px_30px_-10px_rgba(0,0,0,.45)] transition hover:-translate-y-0.5 disabled:opacity-70">
               <Fingerprint className="size-4" />{cta}
