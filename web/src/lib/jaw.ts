@@ -38,9 +38,15 @@ const sepoliaClient = createPublicClient({ chain: sepolia, transport: http(SEPOL
 
 export const configureJaw = (key: string, keys?: string) => { apiKey = key; keysUrl = keys || undefined; };
 
-/** The JAW passkey wallet (keys.jaw.id popup), created once per page. */
+const JAW_KEYS_MARK = "agentflare.jawKeys";
+const clearJawStorage = () => { for (const k of Object.keys(localStorage)) if (k.startsWith("jaw:") || k.startsWith("jawsdk")) localStorage.removeItem(k); };
+
+/** The JAW passkey wallet (keys app popup), created once per page. */
 export function jaw(): Provider {
   if (!sdk) {
+    // JAW caches the connected account per origin, not per keys app; drop it when the keys app changes.
+    if ((localStorage.getItem(JAW_KEYS_MARK) ?? "") !== (keysUrl ?? "")) clearJawStorage();
+    localStorage.setItem(JAW_KEYS_MARK, keysUrl ?? "");
     const j = JAW.create({ apiKey, appName: "Agentflare", defaultChainId: 84532, preference: { showTestnets: true, ...(keysUrl && { keysUrl }) } });
     sdk = { provider: j.provider as unknown as Provider, disconnect: () => j.disconnect() };
   }
@@ -71,7 +77,8 @@ export async function signOut() {
   if (token) fetch("/api/session/logout", { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {});
   try { await sdk?.disconnect(); } catch { /* already disconnected */ }
   sdk = null;
-  for (const k of Object.keys(localStorage)) if (k.startsWith("jaw:") || k.startsWith("jawsdk") || k.startsWith("agentflare.jawsess.")) localStorage.removeItem(k);
+  clearJawStorage();
+  for (const k of Object.keys(localStorage)) if (k.startsWith("agentflare.jawsess.")) localStorage.removeItem(k);
   session.clear();
 }
 
