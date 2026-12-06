@@ -1,11 +1,11 @@
 "use client";
-import { ArrowLeft, Bot, Globe, Home, LayoutDashboard, LineChart, Mail, Plug, Plus, Search, Settings, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Bot, Globe, Home, Inbox, LayoutDashboard, LineChart, Mail, Plug, Plus, Search, Settings, ShieldAlert, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { parentOf, short } from "@/lib/format";
-import { href, type ZoneSection } from "@/lib/routes";
+import { href, type AgentTab, type ZoneSection } from "@/lib/routes";
 import { useZones } from "@/lib/zones";
 import { cn } from "@/lib/utils";
 import { ImportDialog } from "./import-dialog";
@@ -16,6 +16,21 @@ const SECTIONS: [ZoneSection, string, typeof Home][] = [
   ["overview", "Overview", LayoutDashboard], ["agents", "Agents", Bot], ["email", "Email", Mail], ["apps", "Apps", Plug],
   ["security", "Security events", ShieldAlert], ["analytics", "Analytics", LineChart], ["settings", "Settings", Settings],
 ];
+const AGENT_TABS: [AgentTab, string, typeof Home][] = [
+  ["overview", "Overview", LayoutDashboard], ["apps", "Apps", Plug], ["inbox", "Inbox", Inbox], ["wallet", "Wallet", Wallet], ["events", "Security events", ShieldAlert],
+];
+
+function SidebarHeader({ name, sub }: { name: string; sub: string }) {
+  return (
+    <>
+      <Link href="/" className="flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] text-muted-foreground hover:text-primary"><ArrowLeft className="size-3.5" />Account home</Link>
+      <div className="mb-2 border-b border-border-soft px-2.5 pt-2 pb-3">
+        <b className="block text-[15px] break-all">{name}</b>
+        <span className="text-xs text-muted-foreground">{sub}</span>
+      </div>
+    </>
+  );
+}
 
 function NavLink({ to, active, icon: Icon, children }: { to: string; active: boolean; icon: typeof Home; children: ReactNode }) {
   return (
@@ -29,7 +44,7 @@ function NavLink({ to, active, icon: Icon, children }: { to: string; active: boo
 function useCurrentZone() {
   const path = usePathname(), q = useSearchParams(), name = q.get("name") ?? "";
   if (path.startsWith("/zone")) return { zone: name, section: (path.startsWith("/zone/new") ? "agents" : q.get("s") ?? "overview") as ZoneSection };
-  if (path.startsWith("/agent/")) return { zone: parentOf(name), section: "agents" as ZoneSection };
+  if (path.startsWith("/agent/")) return { zone: parentOf(name), section: "agents" as ZoneSection, agent: name, tab: (q.get("tab") ?? "overview") as AgentTab };
   return null;
 }
 
@@ -37,13 +52,19 @@ function Sidebar() {
   const path = usePathname(), current = useCurrentZone(), { zones } = useZones();
   if (current) {
     const z = zones?.find((x) => x.name === current.zone);
+    // An agent under a parent the owner does not hold (a free name) gets its own menu instead of the parent's.
+    if (current.agent && zones && !z?.imported) {
+      const agent = current.agent;
+      return (
+        <nav>
+          <SidebarHeader name={agent} sub={`Agent · ${current.zone}`} />
+          {AGENT_TABS.map(([t, title, icon]) => <NavLink key={t} to={href.agent(agent, t)} active={current.tab === t} icon={icon}>{title}</NavLink>)}
+        </nav>
+      );
+    }
     return (
       <nav>
-        <Link href="/" className="flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] text-muted-foreground hover:text-primary"><ArrowLeft className="size-3.5" />Account home</Link>
-        <div className="mb-2 border-b border-border-soft px-2.5 pt-2 pb-3">
-          <b className="block text-[15px] break-all">{current.zone}</b>
-          <span className="text-xs text-muted-foreground">ENSv2 · Sepolia</span>
-        </div>
+        <SidebarHeader name={current.zone} sub="ENSv2 · Sepolia" />
         {SECTIONS.filter(([s]) => s !== "settings" || z?.imported).map(([s, title, icon]) => (
           <NavLink key={s} to={href.zone(current.zone, s)} active={current.section === s} icon={icon}>{title}</NavLink>
         ))}

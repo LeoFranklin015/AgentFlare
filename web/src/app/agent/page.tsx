@@ -12,10 +12,12 @@ import { label, parentOf, short } from "@/lib/format";
 import { href, type AgentTab } from "@/lib/routes";
 import type { Agent } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { useZones } from "@/lib/zones";
 
 export default function AgentPage() {
   const q = useSearchParams(), name = q.get("name") ?? "", tab = (q.get("tab") ?? "overview") as AgentTab;
   const { data: a, error, refresh } = useApi<Agent>(name ? `/api/agents/${name}` : null, 30_000);
+  const { zones } = useZones();
   if (error) return <Empty>{error}</Empty>;
   if (!a) return <div className="grid gap-4"><Skeleton className="h-10 w-64" /><Skeleton className="h-40" /></div>;
   const tabs: [AgentTab, string][] = [["overview", "Overview"], ["apps", `Apps (${a.connections.length})`], ["inbox", a.unread ? `Inbox (${a.unread})` : "Inbox"], ["wallet", "Wallet"], ["events", "Security events"]];
@@ -23,8 +25,11 @@ export default function AgentPage() {
   return (
     <div>
       <nav className="mb-3 flex gap-1 text-sm text-muted-foreground">
-        <Link className="hover:text-foreground" href={href.zone(zone)}>{zone}</Link><span>/</span>
-        <Link className="hover:text-foreground" href={href.zone(zone, "agents")}>Agents</Link><span>/</span><span className="text-foreground">{label(a.name)}</span>
+        {zones?.find((z) => z.name === zone)?.imported ? <>
+          <Link className="hover:text-foreground" href={href.zone(zone)}>{zone}</Link><span>/</span>
+          <Link className="hover:text-foreground" href={href.zone(zone, "agents")}>Agents</Link><span>/</span>
+        </> : <><Link className="hover:text-foreground" href={href.home()}>Account home</Link><span>/</span></>}
+        <span className="text-foreground">{label(a.name)}</span>
       </nav>
       <PageHeader title={a.name} badges={<><LiveBadge live={a.live} /><Verdict>Agent</Verdict></>} description="Identity, permissions and liveness live in ENS. Agentflare enforces them on every request." />
       <div className="mb-5 grid overflow-hidden rounded-lg border bg-card sm:grid-cols-2 xl:grid-cols-4">
