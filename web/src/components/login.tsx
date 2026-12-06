@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, Check, FileCode2, Fingerprint, KeyRound, Loader2, Mail, Plug, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowRight, Check, FileCode2, Fingerprint, KeyRound, Loader2, Mail, Plug, Presentation, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ function Brand({ src, size = 16, className }: { src: string; size?: number; clas
 /** Landing page for signed-out visitors: the pitch, a live request trace, what an agent's ENS name holds, and passkey sign-in. */
 export function Login() {
   const { signIn, signingIn } = useAuth();
-  const cta = signingIn ? "Waiting for JAW…" : "Create your agent";
+  const cta = signingIn ? "Waiting for your passkey…" : "Create your agent";
   return (
     <div className="min-h-screen bg-[#111] text-[#f2efe9]">
       <header className="flex h-16 items-center justify-between border-b border-dashed border-white/10 px-5 md:px-8">
@@ -30,6 +30,7 @@ export function Login() {
           <a href="#demo" className="hover:text-white">Demo</a>
           <a href="#trace" className="hover:text-white">How it works</a>
           <a href="#control" className="hover:text-white">Owner control</a>
+          <a href="/pitch/" className="hover:text-white">Pitch</a>
         </nav>
         <button type="button" onClick={signIn} disabled={signingIn} className="rounded-full bg-brand px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-70">Log in</button>
       </header>
@@ -44,9 +45,14 @@ export function Login() {
             </span>
             <h1 className="mt-6 text-[44px] leading-[1.05] font-medium tracking-[-0.02em] text-white text-balance md:text-[76px]">The network layer<br className="hidden md:block" /><span className="text-white/70"> for agents</span></h1>
             <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-white/90">One ENS name gives your agent an identity, an inbox, app logins and a wallet with limits. You can turn any of it off on-chain.</p>
-            <button type="button" onClick={signIn} disabled={signingIn} className="mt-9 inline-flex items-center gap-2 rounded-full bg-[#fffaf2] px-7 py-3.5 text-[15px] font-medium text-[#1b1b1b] shadow-[0_10px_30px_-10px_rgba(0,0,0,.45)] transition hover:-translate-y-0.5 disabled:opacity-70">
-              <Fingerprint className="size-4" />{cta}
-            </button>
+            <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+              <button type="button" onClick={signIn} disabled={signingIn} className="inline-flex items-center gap-2 rounded-full bg-[#fffaf2] px-7 py-3.5 text-[15px] font-medium text-[#1b1b1b] shadow-[0_10px_30px_-10px_rgba(0,0,0,.45)] transition hover:-translate-y-0.5 disabled:opacity-70">
+                <Fingerprint className="size-4" />{cta}
+              </button>
+              <a href="/pitch/" className="inline-flex items-center gap-2 rounded-full border border-white/50 px-7 py-3.5 text-[15px] font-medium text-white transition hover:-translate-y-0.5 hover:bg-white/10 hover:no-underline">
+                <Presentation className="size-4" />Watch the pitch
+              </a>
+            </div>
           </div>
           <ResolveCard />
         </div>
@@ -67,7 +73,7 @@ export function Login() {
       <section id="control" className="mx-auto grid max-w-[1320px] border-x border-t border-dashed border-white/10 md:grid-cols-3">
         <Feature icon={KeyRound} title="You hold the name" text="The agent's name, roles and liveness sit under your passkey. Pause it or drop an app with one ENS update." />
         <Feature icon={Plug} title="Apps are subnames" text="ChatGPT, Claude or Grok connect over OAuth and MCP. Each one gets its own subname, scopes and session key." />
-        <Feature icon={ShieldCheck} title="Money with limits" text="Payments come from your JAW account through a daily ETH or USDC cap per app, enforced on-chain, with no popup." />
+        <Feature icon={ShieldCheck} title="Money with limits" text="Payments come from your passkey account through a daily ETH or USDC cap per app, enforced on-chain, with no popup." />
       </section>
 
       <section className="mx-auto max-w-[1320px] border-x border-t border-dashed border-white/10 p-2 md:p-3">
@@ -108,7 +114,7 @@ function DemoRun() {
           <span className="flex -space-x-1.5">{AI_APPS.map((a) => <span key={a.src} className="grid size-6 place-items-center rounded-full bg-[#1b1b1b] ring-2 ring-[#3a1a0c]"><Brand src={a.src} size={12} /></span>)}</span>
           <span className="ml-2">3 connected</span>
         </Capability>
-        <Capability title="Wallet" icon={<Brand src="jaw" size={30} className="h-3 w-auto" />} active={active === 3} foot={<span className="block h-1 overflow-hidden rounded-full bg-white/15"><span className="block h-full rounded-full bg-[#ffd27a] transition-all duration-700" style={{ width: paid ? "99.8%" : "0%" }} /></span>}>
+        <Capability title="Wallet" icon={<Wallet className="size-4" />} active={active === 3} foot={<span className="block h-1 overflow-hidden rounded-full bg-white/15"><span className="block h-full rounded-full bg-[#ffd27a] transition-all duration-700" style={{ width: paid ? "99.8%" : "0%" }} /></span>}>
           {paid ? "4.99" : "0.00"} / 5 USDC
         </Capability>
       </div>

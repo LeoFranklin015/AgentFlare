@@ -42,7 +42,7 @@ export function ResolveCard() {
   const lit = live(MCP_AT) ? Math.floor((t - MCP_AT) / 6) % APPS.length : -1;
   const values = [
     <span key="e" className="truncate">{DEMO_EMAIL}</span>,
-    <span key="w" className="flex items-center gap-2">{DEMO_WALLET}<span className="rounded bg-white/10 px-1.5 py-0.5"><Logo src="jaw" size={28} className="h-2.5 w-auto" /></span></span>,
+    <span key="w">{DEMO_WALLET}</span>,
     <span key="a" className="flex items-center gap-1.5">{APPS.map((a, i) => <span key={a.src} className="flex items-center gap-1">{i > 0 && <span className="text-white/30">·</span>}<Logo src={a.src} size={11} /><span className="hidden sm:inline">{a.label.toLowerCase()}</span></span>)}</span>,
     <span key="c">5 / day</span>,
     <span key="s" className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[#3ddc84] shadow-[0_0_6px_#3ddc84]" />active</span>,
@@ -84,7 +84,7 @@ export function ResolveCard() {
 
         <div className="hidden pt-[100px] lg:block">
           <Wire side="right" on={shown(1)}>
-            <Caption title="Wallet" side="right"><span className={pill}>JAW smart account</span></Caption>
+            <Caption title="Wallet" side="right"><span className={pill}>Passkey smart account</span></Caption>
             <span className="relative">
               <Tile><Wallet className="size-4 text-white" /></Tile>
               <span className={cn("absolute -top-1 -right-1 size-3 rounded-full bg-[#ffd27a] transition-opacity duration-300", live(rowAt(1) + 3) ? "opacity-100" : "opacity-0")}>
