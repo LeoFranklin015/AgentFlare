@@ -27,7 +27,7 @@ export default function CreateAgentPage() {
     setBusy("Preparing…");
     try {
       const p = await api<{ name: string; txs: Tx[] }>("/api/agents/prepare", { body: { parent: zone, label: labelValue, context: form.context.trim() || undefined, lease_days: Number(form.lease_days) } });
-      setBusy("Approve in JAW…");
+      setBusy("Approve with your passkey…");
       if (!(await approve(p.txs, `${p.name} registered on Sepolia`))) { setBusy(null); return; }
       setBusy("Waiting for ENS…");
       await confirmAgent(p.name, 20, 4000, 4000);

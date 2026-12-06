@@ -73,7 +73,7 @@ export function OwnerTxProvider({ children }: { children: ReactNode }) {
           <DialogHeader className="items-center">
             <DialogTitle className="mt-4 mb-2.5 text-2xl font-semibold">Enable agent sessions</DialogTitle>
             <DialogDescription className="text-[15px] leading-normal text-muted-foreground">
-              Approve once in JAW to create, switch and renew your agents without wallet prompts. Agentflare covers the gas.
+              Approve once with your passkey to create, switch and renew your agents without wallet prompts. Agentflare covers the gas.
             </DialogDescription>
           </DialogHeader>
           <ul className="mx-auto mt-3.5 mb-5.5 max-w-80 list-disc pl-5 text-left text-[13px] leading-[1.7] text-muted-foreground">

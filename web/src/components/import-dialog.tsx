@@ -142,7 +142,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       <DialogContent className="sm:max-w-lg" onInteractOutside={(e) => busy && e.preventDefault()} onEscapeKeyDown={(e) => busy && e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Add an ENS name</DialogTitle>
-          <DialogDescription>Bring a name you own on ENSv2 (Sepolia). Agentflare creates agents under it with your JAW account as operator.</DialogDescription>
+          <DialogDescription>Bring a name you own on ENSv2 (Sepolia). Agentflare creates agents under it with your passkey account as operator.</DialogDescription>
         </DialogHeader>
         {!info ? (
           <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); inspect(); }}>
@@ -156,17 +156,17 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             {progress ? (
               <TxProgress progress={progress} />
             ) : mine ? (
-              <Alert><AlertDescription>{info.imported ? "This name is already in your account." : `Your JAW account ${info.owned ? "owns" : "operates"} this name.`}</AlertDescription></Alert>
+              <Alert><AlertDescription>{info.imported ? "This name is already in your account." : `Your passkey account ${info.owned ? "owns" : "operates"} this name.`}</AlertDescription></Alert>
             ) : review?.wallet && info.owned ? (
               <Alert><AlertDescription>
                 {!info.can_delegate
                   ? `${short(review.wallet)} owns ${info.name} but cannot grant roles on it: it lacks admin roles on the name's registry.`
                   : info.subregistry
-                    ? `${short(review.wallet)} owns ${info.name}. It will grant your JAW account ${short(address)} the roles to create and manage agents under the name. Ownership stays with ${short(review.wallet)}.`
-                    : `${info.name} has no subname registry yet. ${short(review.wallet)} will deploy one with your JAW account ${short(address)} allowed to create agents, then point the name at it: one transaction if your wallet batches calls, otherwise three. Ownership stays with ${short(review.wallet)}.`}
+                    ? `${short(review.wallet)} owns ${info.name}. It will grant your passkey account ${short(address)} the roles to create and manage agents under the name. Ownership stays with ${short(review.wallet)}.`
+                    : `${info.name} has no subname registry yet. ${short(review.wallet)} will deploy one with your passkey account ${short(address)} allowed to create agents, then point the name at it: one transaction if your wallet batches calls, otherwise three. Ownership stays with ${short(review.wallet)}.`}
               </AlertDescription></Alert>
             ) : (
-              <Alert><AlertDescription>{info.name} is owned by {short(info.owner)}. Connect that wallet to delegate it to your JAW account.</AlertDescription></Alert>
+              <Alert><AlertDescription>{info.name} is owned by {short(info.owner)}. Connect that wallet to delegate it to your passkey account.</AlertDescription></Alert>
             )}
             <DialogFooter>
               <Button variant="outline" disabled={!!busy} onClick={() => { setProgress(null); setStep({ kind: "name" }); }}>Back</Button>

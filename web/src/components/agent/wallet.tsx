@@ -27,14 +27,14 @@ function Connect({ agent: a, onChange }: Props) {
   const [amount, setAmount] = useState("0.01"), [gas, setGas] = useState("0.002"), [busy, setBusy] = useState(false);
   const grant = async () => {
     setBusy(true);
-    await step("Sign in to JAW with your passkey…", async (id) => {
+    await step("Sign in with your passkey…", async (id) => {
       const account = await connect(BASE_SEPOLIA);
       const need = toWei(gas || "0") + toWei("0.001"), balance = await baseSepoliaBalance(account);
-      if (balance < need) throw new Error(`Your JAW account ${short(account)} needs Base Sepolia ETH for the gas top-up and fees. Send some to it and try again.`);
+      if (balance < need) throw new Error(`Your passkey account ${short(account)} needs Base Sepolia ETH for the gas top-up and fees. Send some to it and try again.`);
       const expiry = Math.floor(Math.min(a.lease?.expiry ?? Infinity, Date.now() / 1000 + MAX_PERMISSION_DAYS * 86400));
-      toast.loading("Approve the allowance in JAW…", { id });
+      toast.loading("Approve the allowance with your passkey…", { id });
       const res = await grantAllowance(a.agent_key, a.name, amount, expiry);
-      if (toWei(gas || "0") > 0n) { toast.loading("Approve the gas top-up in JAW…", { id }); await sendGas(res.account, a.agent_key, gas); }
+      if (toWei(gas || "0") > 0n) { toast.loading("Approve the gas top-up with your passkey…", { id }); await sendGas(res.account, a.agent_key, gas); }
       await api(`/api/agents/${a.name}/wallet`, { body: { account: res.account, permission_id: res.permissionId } });
       toast.success(`Wallet connected: ${amount} ETH a day`, { id });
       onChange();
@@ -45,12 +45,12 @@ function Connect({ agent: a, onChange }: Props) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Connect a wallet</CardTitle>
-        <CardDescription>Your JAW account grants the agent key a daily ETH allowance on Base Sepolia. The cap and expiry are enforced on-chain by the JAW Permissions Manager; the agent pays with <code>wallet_send</code> and never holds your funds.</CardDescription>
+        <CardDescription>Your passkey account grants the agent key a daily ETH allowance on Base Sepolia. The cap and expiry are enforced on-chain by the on-chain Permissions Manager; the agent pays with <code>wallet_send</code> and never holds your funds.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="overflow-hidden rounded-lg border">
           {([
-            [Coins, "Daily cap in native ETH", "Enforced on-chain by the JAW Permissions Manager"],
+            [Coins, "Daily cap in native ETH", "Enforced on-chain by the on-chain Permissions Manager"],
             [CalendarClock, "Ends with the lease", `At most ${MAX_PERMISSION_DAYS} days, then the agent must be granted again`],
             [Ban, "Revoke any time", "The kill switch also stops every payment at the edge"],
           ] as const).map(([Icon, t, d]) => (
@@ -78,10 +78,10 @@ function Connected({ agent: a, onChange }: Props) {
     <div className="grid gap-6">
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <div><CardTitle className="text-base">JAW wallet</CardTitle><CardDescription className="mt-1">The agent spends from your account under this permission. Revoke it any time.</CardDescription></div>
+          <div><CardTitle className="text-base">Passkey wallet</CardTitle><CardDescription className="mt-1">The agent spends from your account under this permission. Revoke it any time.</CardDescription></div>
           <div className="flex gap-2">
             {published ? null : <Button variant="outline" disabled={busy} onClick={() => busyRun(async () => (await action(a.name, "publish_wallet", {}, "Wallet published in ENS")) && onChange())}>Publish in ENS</Button>}
-            <Button variant="destructive" disabled={busy} onClick={() => busyRun(() => step("Approve the revoke in JAW…", async (id) => {
+            <Button variant="destructive" disabled={busy} onClick={() => busyRun(() => step("Approve the revoke with your passkey…", async (id) => {
               await revokeAllowance(w.account as Hex, w.permission_id as Hex);
               await api(`/api/agents/${a.name}/wallet`, { method: "DELETE" });
               toast.success("Allowance revoked", { id });
@@ -108,7 +108,7 @@ function Connected({ agent: a, onChange }: Props) {
             ["Agent key gas", `${w.gas_balance_eth} ETH`], ["Expires", w.permission_expires_at ? new Date(w.permission_expires_at).toLocaleString() : "—"],
             ["Permission", w.permission_id, w.permission_id],
           ]} />
-          <form className="mt-4 flex items-end gap-2 border-t pt-4" onSubmit={(e) => { e.preventDefault(); busyRun(() => step("Approve the top-up in JAW…", async (id) => { await sendGas(w.account as Hex, a.agent_key, gas); toast.success("Gas sent", { id }); onChange(); })); }}>
+          <form className="mt-4 flex items-end gap-2 border-t pt-4" onSubmit={(e) => { e.preventDefault(); busyRun(() => step("Approve the top-up with your passkey…", async (id) => { await sendGas(w.account as Hex, a.agent_key, gas); toast.success("Gas sent", { id }); onChange(); })); }}>
             <div className="grid gap-2"><Label htmlFor="topup">Top up agent key gas (ETH)</Label><Input id="topup" className="w-40" value={gas} onChange={(e) => setGas(e.target.value)} /></div>
             <Button type="submit" variant="outline" disabled={busy || !(Number(gas) > 0)}>Top up</Button>
           </form>

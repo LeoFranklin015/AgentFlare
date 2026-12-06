@@ -143,7 +143,7 @@ function AccountMenu({ address, onSignOut }: { address: string; onSignOut: () =>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="font-normal">
-          <span className="block text-xs text-muted-foreground">JAW account</span>
+          <span className="block text-xs text-muted-foreground">Passkey account</span>
           <span className="block break-all font-mono text-xs">{address}</span>
         </DropdownMenuLabel>
         <DropdownMenuItem onSelect={(e) => { e.preventDefault(); copy(); }}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy address"}</DropdownMenuItem>
