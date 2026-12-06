@@ -32,15 +32,16 @@ interface StoredPermission { account: Hex; spender: Hex; start: number | string;
 interface StoredSession { pk: Hex; version: string; permission: StoredPermission }
 
 let apiKey = "";
+let keysUrl: string | undefined;
 let sdk: { provider: Provider; disconnect(): Promise<void> } | null = null;
 const sepoliaClient = createPublicClient({ chain: sepolia, transport: http(SEPOLIA_RPC) });
 
-export const configureJaw = (key: string) => { apiKey = key; };
+export const configureJaw = (key: string, keys?: string) => { apiKey = key; keysUrl = keys || undefined; };
 
 /** The JAW passkey wallet (keys.jaw.id popup), created once per page. */
 export function jaw(): Provider {
   if (!sdk) {
-    const j = JAW.create({ apiKey, appName: "Agentflare", defaultChainId: 84532, preference: { showTestnets: true } });
+    const j = JAW.create({ apiKey, appName: "Agentflare", defaultChainId: 84532, preference: { showTestnets: true, ...(keysUrl && { keysUrl }) } });
     sdk = { provider: j.provider as unknown as Provider, disconnect: () => j.disconnect() };
   }
   return sdk.provider;
@@ -103,7 +104,7 @@ async function sessionKey(owner: string, confirm: () => Promise<void>, notify: (
     let res: WalletGrantPermissionsResponse | null = null;
     for (let n = 1; !res; n++) {
       try {
-        res = (await jaw().request({ method: "wallet_grantPermissions", params: [{ expiry: now + 30 * 86400, chainId: SEPOLIA, spender: smartAccount.address, permissions: { calls: scope.calls }, note: "Agentflare: create and manage your agents from this browser for 30 days" }] })) as WalletGrantPermissionsResponse;
+        res = (await jaw().request({ method: "wallet_grantPermissions", params: [{ expiry: now + 30 * 86400, chainId: SEPOLIA, spender: smartAccount.address, permissions: { calls: scope.calls }, note: "Agentflare: create and manage your agents from this browser for 30 days", capabilities: { gasLimits: heavyGasLimits(SESSION_GRANT_CALL_GAS) } }] })) as WalletGrantPermissionsResponse;
       } catch (e) {
         const err = e as { code?: number; message?: string };
         if (n >= 3 || err.code === 4001 || /reject|denied|cancel/i.test(err.message ?? "")) throw e;
@@ -164,6 +165,9 @@ export async function revokeAllowance(account: Hex, permissionId: Hex) {
   await connect(BASE_SEPOLIA);
   await jaw().request({ method: "wallet_revokePermissions", params: [{ id: permissionId, address: account }] });
 }
+
+/** Call gas for the session grant: JAW's bundler underestimates it for a scope of this size. */
+const SESSION_GRANT_CALL_GAS = 1_500_000n;
 
 /** Optional userOp gas limits for heavy Sepolia calls. JAW versions that do not read them ignore them (`optional: true`). */
 const heavyGasLimits = (callGas: bigint) => ({ optional: true, callGasLimit: `0x${callGas.toString(16)}`, verificationGasLimit: "0x493e0" });

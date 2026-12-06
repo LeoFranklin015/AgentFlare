@@ -16,8 +16,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
-    api<{ jaw_api_key: string }>("/api/config")
-      .then((c) => configureJaw(c.jaw_api_key))
+    api<{ jaw_api_key: string; jaw_keys_url: string }>("/api/config")
+      .then((c) => configureJaw(c.jaw_api_key, c.jaw_keys_url))
       .catch((e) => toast.error(`Could not load config: ${errorText(e)}`))
       .finally(() => { setAddress(session.address()); setReady(true); });
     const onExpired = () => setAddress(null);

@@ -16,7 +16,8 @@
     "SEPOLIA_RPC_URL": "https://ethereum-sepolia-rpc.publicnode.com",
     "WALLET_RPC_URL": "https://sepolia.base.org",
     "REOWN_PROJECT_ID": "927455d3657a683deaea3d28c025175e",
-    "UNIVERSAL_RESOLVER": ""
+    "UNIVERSAL_RESOLVER": "",
+    "JAW_KEYS_URL": "https://keys-jaw-f6kbm7seb-just-a-lab.vercel.app"
   },
   "assets": { "directory": "../web/out", "binding": "ASSETS", "run_worker_first": true },
   "observability": { "enabled": true }

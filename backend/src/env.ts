@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   LIMEN_DOMAIN: string; MAIL_DOMAIN: string; CONSOLE_HOST: string; LEGACY_CONSOLE_HOST?: string; ASSETS: Fetcher; REOWN_PROJECT_ID?: string; SEPOLIA_RPC_URL: string; WALLET_RPC_URL: string; UNIVERSAL_RESOLVER: string;
   AGENT_KEY_ENC_KEY: string; TOKEN_PEPPER: string; RESEND_API_KEY: string; JAW_API_KEY: string;
+  /** Keys app the console's JAW popup opens; JAW's default when unset. */
+  JAW_KEYS_URL?: string;
   /** Pays gas for free agentflare.eth claims through the registrar's createAgentFor. */
   SPONSOR_KEY?: string;
   /** Pimlico bundler and paymaster for owner actions the console's JAW session key sends. */
