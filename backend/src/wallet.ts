@@ -102,7 +102,7 @@ export async function walletStatus(env: Env, agent: AgentRow, conn?: string) {
   if (app) {
     await settlePending(env, agent.name);
     const [spend, bal, payments] = await Promise.all([appSpend(env, conn!, app), client(env).getBalance({ address: app.account }).catch(() => 0n), recentPayments(env, "connection_name", conn!)]);
-    return { configured: true, provider: "JAW", kind: "app_session_key", chain_id: APP_KEY_CHAIN, explorer: APP_EXPLORER, ...spend, account_balance_eth: formatEther(bal), permission_expires_at: new Date(app.end * 1000).toISOString(), payments };
+    return { configured: true, provider: "passkey smart account", kind: "app_session_key", chain_id: APP_KEY_CHAIN, explorer: APP_EXPLORER, ...spend, account_balance_eth: formatEther(bal), permission_expires_at: new Date(app.end * 1000).toISOString(), payments };
   }
   const w = await getWallet(env, agent.name);
   const pc = payClient(env);
@@ -113,7 +113,7 @@ export async function walletStatus(env: Env, agent: AgentRow, conn?: string) {
   ]);
   const allowance = BigInt(w.allowance_wei);
   return {
-    configured: true, provider: "JAW", kind: "agent_allowance", chain_id: CHAIN, chain: baseSepolia.name, explorer: EXPLORER, account: w.account, permission_id: w.permission_id, agent_key: agent.agent_key_address,
+    configured: true, provider: "passkey smart account", kind: "agent_allowance", chain_id: CHAIN, chain: baseSepolia.name, explorer: EXPLORER, account: w.account, permission_id: w.permission_id, agent_key: agent.agent_key_address,
     allowance_eth: formatEther(allowance), period: w.unit, spent_this_period_eth: formatEther(spent), remaining_eth: formatEther(allowance > spent ? allowance - spent : 0n),
     account_balance_eth: formatEther(bal), gas_balance_eth: formatEther(gas), permission_expires_at: new Date(w.expires_at * 1000).toISOString(), payments,
   };
@@ -177,7 +177,7 @@ async function pay(env: Env, agent: AgentRow, conn: string | null, rail: Rail, p
   } catch (e: any) {
     await env.DB.prepare("UPDATE payments SET status = 'failed' WHERE id = ?").bind(id).run();
     const msg = String(e?.shortMessage ?? e?.message ?? e).replace(/api-key=[^&\s"]+/g, "api-key=***").slice(0, 300);
-    throw new WalletError("spend_refused", `JAW refused the payment: ${msg}`);
+    throw new WalletError("spend_refused", `The wallet refused the payment: ${msg}`);
   }
 }
 
@@ -187,7 +187,7 @@ async function appRail(env: Env, conn: string, app: AppPermission, sealedKey?: s
   const pk = await openAppKey(env, sealedKey, conn);
   if (!pk || privateKeyToAccount(pk).address !== getAddress(app.spender)) throw new WalletError("spend_refused", "this token's session key is no longer the app's spender; reconnect the app");
   if (app.end <= now()) throw new WalletError("spend_refused", "the app's spend permission has expired; reconnect the app");
-  return { chain: sepolia, rpc: env.SEPOLIA_RPC_URL, explorer: APP_EXPLORER, permission: app, signer: pk, via: "JAW Permissions Manager (app session key)" };
+  return { chain: sepolia, rpc: env.SEPOLIA_RPC_URL, explorer: APP_EXPLORER, permission: app, signer: pk, via: "Permissions Manager (app session key)" };
 }
 
 async function checkAppCap(env: Env, conn: string, app: AppPermission, token: TokenSymbol, amount: bigint) {
@@ -209,15 +209,15 @@ export async function walletSend(env: Env, agent: AgentRow, conn: string | null,
     return pay(env, agent, conn, rail, p);
   }
   const w = await getWallet(env, agent.name);
-  if (!w) throw new WalletError("wallet_not_set", "no JAW wallet permission is connected for this agent");
-  if (w.expires_at <= now()) throw new WalletError("spend_refused", "the JAW permission has expired");
+  if (!w) throw new WalletError("wallet_not_set", "no wallet permission is connected for this agent");
+  if (w.expires_at <= now()) throw new WalletError("spend_refused", "the wallet permission has expired");
   const p = await parsePayment(env, a);
   if (p.token !== "ETH") throw new WalletError("spend_refused", "the agent-wide allowance pays ETH only; reconnect the app with a USDC cap");
   const allowance = BigInt(w.allowance_wei), spent = await spentInPeriod(env, w);
   if (spent + p.amount > allowance) throw new WalletError("spend_refused", `over the ${formatEther(allowance)} ETH per ${w.unit} allowance (${formatEther(spent)} already spent)`);
   const permission = relayPermissionToPermission(await getPermissionFromRelay(w.permission_id, env.JAW_API_KEY));
   const signer = (await decryptKey(env, agent.agent_key_enc)) as Hex;
-  return pay(env, agent, conn, { chain: baseSepolia, rpc: env.WALLET_RPC_URL, explorer: EXPLORER, permission, signer, permission_id: w.permission_id, via: "JAW Permissions Manager" }, p);
+  return pay(env, agent, conn, { chain: baseSepolia, rpc: env.WALLET_RPC_URL, explorer: EXPLORER, permission, signer, permission_id: w.permission_id, via: "Permissions Manager" }, p);
 }
 
 /** Runs a contract call the owner allowed this app's key under "Customize allowed calls". The Permissions Manager enforces the call list and the caps. */

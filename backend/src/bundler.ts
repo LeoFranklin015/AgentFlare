@@ -63,7 +63,7 @@ export async function bundler(req: Request, env: Env, owner: string) {
   const fail = (message: string) => json({ jsonrpc: "2.0", id, error: { code: -32602, message } });
   if (!READ.has(method) && !WITH_OP.has(method)) return fail(`${method} is not allowed`);
   if (WITH_OP.has(method)) {
-    if (!sponsorable(params[0]?.callData, owner)) return fail("only JAW permission calls for the signed-in account are sponsored");
+    if (!sponsorable(params[0]?.callData, owner)) return fail("only wallet permission calls for the signed-in account are sponsored");
     if (method.startsWith("pm_")) params[3] = { sponsorshipPolicyId: POLICY };
   }
   const r = await fetch(`https://api.pimlico.io/v2/11155111/rpc?apikey=${env.PIMLICO_API_KEY}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });

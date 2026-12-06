@@ -142,7 +142,7 @@ export const agentRoutes = new Hono<AppEnv>()
       const p = await checkPermission(env, a, String(w.account ?? ""), String(w.permission_id ?? ""));
       await env.DB.prepare("INSERT OR REPLACE INTO agent_wallets (agent_name, account, permission_id, allowance_wei, unit, expires_at, created_at) VALUES (?,?,?,?,?,?,?)").bind(a.name, p.account, p.permission_id, p.allowance_wei, p.unit, p.expires_at, now()).run();
       return json({ ok: true, wallet: await walletStatus(env, a) });
-    } catch (e: any) { return json({ error: e instanceof WalletError ? e.message : `could not read the JAW permission: ${String(e?.message ?? e).slice(0, 200)}` }, 400); }
+    } catch (e: any) { return json({ error: e instanceof WalletError ? e.message : `could not read the wallet permission: ${String(e?.message ?? e).slice(0, 200)}` }, 400); }
   })
   .delete("/api/agents/:name{[a-z0-9.-]+\\.eth}/wallet", async (c) => {
     const { req, env, addr } = ctx(c);
@@ -189,7 +189,7 @@ export const agentRoutes = new Hono<AppEnv>()
     }
     case "publish_wallet": {
       const w = await getWallet(env, a.name);
-      if (!w) return json({ error: "connect a JAW wallet first" }, 400);
+      if (!w) return json({ error: "connect a wallet first" }, 400);
       data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsEncode(a.name), "agentflare-wallet", w.account] }); break;
     }
     default: return json({ error: "unknown action" }, 400);
