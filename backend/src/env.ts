@@ -6,8 +6,6 @@ export interface Env {
   JAW_KEYS_URL?: string;
   /** Pays gas for free agentflare.eth claims through the registrar's createAgentFor. */
   SPONSOR_KEY?: string;
-  /** Cloudflare Browser Rendering, used by `shop_buy` to check out on a store's website. */
-  BROWSER?: Fetcher;
   /** Pimlico bundler and paymaster for owner actions the console's JAW session key sends. */
   PIMLICO_API_KEY?: string;
 }

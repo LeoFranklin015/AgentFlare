@@ -20,6 +20,5 @@
     "JAW_KEYS_URL": "https://keys-jaw-f6kbm7seb-just-a-lab.vercel.app"
   },
   "assets": { "directory": "../web/out", "binding": "ASSETS", "run_worker_first": true },
-  "browser": { "binding": "BROWSER" },
   "observability": { "enabled": true }
 }
