@@ -1,4 +1,5 @@
 import { verifyAccounts } from "./ens/accounts";
+import { registrationFile } from "./ens/erc8004";
 import { resolveTexts } from "./ens/index";
 import { nameToEmailLocal, nameToHost } from "./ens/names";
 import type { Scope, ToolError } from "./shared/index";
@@ -26,6 +27,13 @@ const ok = (v: unknown) => ({ content: [{ type: "text", text: JSON.stringify(v) 
 const fail = (code: ToolError, message: string) => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message }) }], structuredContent: { error: code, message } });
 
 /** Public agent card, read live from the agent's ENS records on every request. */
+/** The agent's ERC-8004 registration file, served at the agentURI its registry entry points to. */
+export async function agentRegistration(env: Env, agent: AgentRow) {
+  const [t, verdict] = await Promise.all([resolveTexts(client(env), agent.name, ["agent-context", "description", "agent-endpoint[mcp]"], env.UNIVERSAL_RESOLVER), gate(env, agent)]);
+  const file = registrationFile({ name: agent.name, description: t["agent-context"] || t.description || undefined, image: `https://${env.CONSOLE_HOST}/icon.png`, mcp: t["agent-endpoint[mcp]"] || `https://${agent.hostname}/mcp`, email: `${nameToEmailLocal(agent.name)}@${env.MAIL_DOMAIN}`, live: verdict.ok, agentId: agent.erc8004_id ?? null });
+  return json(file, 200, { "access-control-allow-origin": "*", "cache-control": "public, max-age=15" });
+}
+
 export async function agentCard(env: Env, agent: AgentRow) {
   const name = agent.name;
   const [t, accounts, verdict] = await Promise.all([

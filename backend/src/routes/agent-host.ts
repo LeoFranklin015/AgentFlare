@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { hostToName, nameToEmailLocal } from "../ens/names";
 import { getAgent, json } from "../env";
-import { agentCard, handleMcp } from "../mcp";
+import { agentCard, agentRegistration, handleMcp } from "../mcp";
 import { authServerMetadata, authorize, bearer, consentApi, protectedResource, register, token } from "../oauth";
 import { type AppEnv } from "../types";
 
@@ -29,6 +29,7 @@ export const agentHost = new Hono<AppEnv>()
   .all("/.well-known/openid-configuration/*", (c) => authServerMetadata(new URL(c.req.url).origin))
   .all("/.well-known/openid-configuration", (c) => authServerMetadata(new URL(c.req.url).origin))
   .all("/.well-known/agent-card.json", (c) => agentCard(c.env, c.get("agent")))
+  .all("/.well-known/agent-registration.json", (c) => agentRegistration(c.env, c.get("agent")))
   .get("/api/config", (c) => json({ jaw_api_key: c.env.JAW_API_KEY ?? "", jaw_keys_url: c.env.JAW_KEYS_URL ?? "" }, 200, CORS))
   .get("/connect/*", (c) => c.env.ASSETS.fetch(c.req.raw))
   .get("/_next/*", (c) => c.env.ASSETS.fetch(c.req.raw))

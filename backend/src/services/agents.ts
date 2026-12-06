@@ -1,4 +1,5 @@
 import { generatePrivateKey } from "viem/accounts";
+import { AGENT_REGISTRY, registrationKey, registrationUri } from "../ens/erc8004";
 import { CHAIN } from "../constants";
 import { verifyAccounts } from "../ens/accounts";
 import { resolveTexts } from "../ens/index";
@@ -21,6 +22,7 @@ export async function agentView(env: Env, a: AgentRow) {
     verifyAccounts(client(env), a.name, CHAIN, env.UNIVERSAL_RESOLVER).catch(() => []),
     walletStatus(env, a).catch(() => null),
   ]);
+  const erc8004 = a.erc8004_id ? { id: a.erc8004_id, registry: AGENT_REGISTRY, linked: !!(await resolveTexts(client(env), a.name, [registrationKey(a.erc8004_id)], env.UNIVERSAL_RESOLVER).catch(() => ({} as Record<string, string | null>)))[registrationKey(a.erc8004_id)] } : null;
   const { label, parent } = splitName(a.name), reg = await registrarOf(client(env), parent, label);
   const lease = reg ? await readLease(client(env), reg, label).catch(() => null) : null;
   const connections = await Promise.all(conns.results.map(async ({ permission, ...c }) => {
@@ -31,7 +33,7 @@ export async function agentView(env: Env, a: AgentRow) {
     name: a.name, owner: a.owner_address, resolver: a.resolver_address, agent_key: a.agent_key_address,
     mcp_url: `https://${a.hostname}/mcp`, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`,
     live: live.ok, records, connections, logs: logs.results, unread: msgs?.n ?? 0, accounts, lease: lease?.managed ? lease : null,
-    wallet, jaw_api_key: env.JAW_API_KEY,
+    wallet, erc8004, registration_uri: registrationUri(a.hostname), jaw_api_key: env.JAW_API_KEY,
   };
 }
 

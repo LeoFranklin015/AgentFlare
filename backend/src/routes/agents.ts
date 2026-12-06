@@ -6,6 +6,7 @@ import { bundler } from "../bundler";
 import { CHAIN, CONSENT_TTL, DAY } from "../constants";
 import { accountSetters, consentTypedData } from "../ens/accounts";
 import { buildCreateTxs, buildResumeTxs, grantStatusRole, revokeStatusRole } from "../ens/create";
+import { registerCall, registeredId, registrationKey, registrationUri } from "../ens/erc8004";
 import { dnsEncode, findOwner, LEGACY_SCOPES_KEY, readGate, resolverAbi, resolveTexts, SCOPES_KEY } from "../ens/index";
 import { isValidLabel, nameToEmailLocal, nameToHost } from "../ens/names";
 import { buildRegistrarCreateTx, readLease, registrarCall, registrarCreateParams, registrarFor, registrarOf, splitName } from "../ens/registrar";
@@ -186,6 +187,21 @@ export const agentRoutes = new Hono<AppEnv>()
       const pk = (await decryptKey(env, a.agent_key_enc)) as `0x${string}`, expiresAt = BigInt(now() + CONSENT_TTL);
       const signature = await privateKeyToAccount(pk).signTypedData(consentTypedData(a.name, CHAIN, CHAIN, a.agent_key_address as `0x${string}`, expiresAt));
       data = encodeFunctionData({ abi: resolverAbi, functionName: "multicall", args: [accountSetters(a.name, CHAIN, a.agent_key_address as `0x${string}`, expiresAt, signature)] }); break;
+    }
+    case "erc8004_register":
+      return json({ tx: { from: addr, ...registerCall(a.hostname) } });
+    case "erc8004_link": {
+      // A registration hash records the minted id; without one, the stored id is linked again.
+      let id = a.erc8004_id ?? null;
+      if (b.hash !== undefined) {
+        const hash = String(b.hash);
+        if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) return json({ error: "hash must be a transaction hash" }, 400);
+        id = await registeredId(client(env), hash as `0x${string}`, a.owner_address, registrationUri(a.hostname)).catch(() => null);
+        if (!id) return json({ error: "that transaction did not register this agent on ERC-8004" }, 400);
+        await env.DB.prepare("UPDATE agents SET erc8004_id = ? WHERE name = ?").bind(id, a.name).run();
+      }
+      if (!id) return json({ error: "register on ERC-8004 first" }, 400);
+      data = encodeFunctionData({ abi: resolverAbi, functionName: "setText", args: [dnsEncode(a.name), registrationKey(id), "1"] }); break;
     }
     case "publish_wallet": {
       const w = await getWallet(env, a.name);
