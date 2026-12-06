@@ -1,10 +1,11 @@
 import { ArrowRight, Check, Loader2, Lock, Shirt } from "lucide-react";
 import Image from "next/image";
+import { DEMO_EMAIL } from "@/lib/landing";
 import { cn } from "@/lib/utils";
 
 /** Number of animation steps in one loop of the demo run, including the hold at the end. */
 export const RUN_STEPS = 17;
-const EMAIL = "shopper.agentflare@agents.leofranklin.me";
+const EMAIL = DEMO_EMAIL;
 const PAY_TO = "0xE082…06c0";
 
 type Entry = { at: number; done?: number; kind: "user" | "agent" | "note" | "tool"; text: string; result?: string };

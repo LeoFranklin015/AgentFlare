@@ -1,24 +1,15 @@
 "use client";
-import { useEffect, useState } from "react";
 import { ArrowRight, Check, FileCode2, Fingerprint, KeyRound, Loader2, Mail, Plug, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { DEMO_AGENT, DEMO_EMAIL, useTick } from "@/lib/landing";
+import { ResolveCard } from "./resolve-card";
 import { RUN_STEPS, RunDemo } from "./run-demo";
 
 const DOTS = "radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.2px)";
-const AGENT = "shopper.agentflare.eth";
+const AGENT = DEMO_AGENT;
 const AI_APPS = [{ src: "openai", label: "ChatGPT", sub: "chatgpt" }, { src: "claude", label: "Claude", sub: "claude" }, { src: "grok", label: "Grok", sub: "grok" }];
-
-/** Advances a counter every `ms` milliseconds; drives the page's looping animations. */
-function useTick(ms: number) {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick((n) => n + 1), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return tick;
-}
 
 function Brand({ src, size = 16, className }: { src: string; size?: number; className?: string }) {
   return <Image src={`/brands/${src}.svg`} alt="" aria-hidden width={size} height={size} className={className} />;
@@ -44,7 +35,7 @@ export function Login() {
       </header>
 
       <section className="p-2 md:p-3">
-        <div className="relative overflow-hidden rounded-2xl bg-[#ff5f1f] px-5 pt-24 pb-24 text-center md:px-6 md:pt-32 md:pb-36">
+        <div className="relative overflow-hidden rounded-2xl bg-[#ff5f1f] px-5 pt-24 pb-12 text-center md:px-6 md:pt-32 md:pb-16">
           <div className="pointer-events-none absolute inset-0 [background-size:7px_7px] opacity-60" style={{ backgroundImage: DOTS }} />
           <div className="pointer-events-none absolute inset-x-0 -bottom-40 mx-auto h-80 w-[70%] rounded-[50%] bg-[radial-gradient(closest-side,#fff7d6,#ffd27a_35%,rgba(255,150,60,.55)_65%,transparent)] blur-xl" />
           <div className="relative mx-auto max-w-4xl">
@@ -57,6 +48,7 @@ export function Login() {
               <Fingerprint className="size-4" />{cta}
             </button>
           </div>
+          <ResolveCard />
         </div>
       </section>
 
@@ -139,7 +131,7 @@ function Capability({ title, icon, active, foot, children }: { title: string; ic
 
 const AIS = [...AI_APPS.slice(0, 2), { src: "googlegemini", label: "Gemini", sub: "gemini" }, AI_APPS[2]];
 const DESTS: { label: string; src?: string; icon?: LucideIcon; steps: [string, string, string] }[] = [
-  { label: "Identity", src: "ens", steps: ["status active", "identity_whoami", "shopper.agentflare@agents.leofranklin.me"] },
+  { label: "Identity", src: "ens", steps: ["status active", "identity_whoami", DEMO_EMAIL] },
   { label: "Inbox", icon: Mail, steps: ["scope inbox:read", "inbox_wait_for_otp", "code 482913"] },
   { label: "Wallet", icon: Wallet, steps: ["cap 4.99 of 5 USDC", "wallet_send 4.99 USDC", "Paid · 0x5f3c…"] },
   { label: "Contract calls", icon: FileCode2, steps: ["allowed call deposit()", "wallet_call deposit()", "Confirmed on Sepolia"] },
