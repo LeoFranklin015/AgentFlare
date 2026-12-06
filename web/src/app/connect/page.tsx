@@ -1,14 +1,14 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { ChevronRight, Plus, X } from "lucide-react";
+import { ArrowLeftRight, AtSign, Bot, ChevronRight, Eye, Fingerprint, Plus, Send, ShieldCheck, Wallet, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Verdict } from "@/components/shared/bits";
+import { AppMark } from "@/components/agent/brand";
+import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/format";
 import { connectInjected, sendInjected } from "@/lib/injected";
 import { connect, jaw, SEPOLIA, sendCallsAndWait } from "@/lib/jaw";
@@ -48,8 +48,8 @@ function SpendLimits({ app, policy, onChange }: { app: string; policy: Policy; o
   const set = (patch: Partial<Policy>, customized = false) => onChange({ ...policy, ...patch, customized: policy.customized || customized });
   const setCustom = (i: number, patch: Partial<CustomCall>) => set({ custom: policy.custom.map((c, j) => (j === i ? { ...c, ...patch } : c)) }, true);
   return (
-    <div className="grid gap-3 rounded-lg border p-4">
-      <div className="text-sm font-medium">{app}&apos;s daily spend limit</div>
+    <div className="grid gap-3 rounded-lg border border-brand/30 bg-brand/[0.03] p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold"><Wallet className="size-4 text-brand" />{app}&apos;s daily spend limit</div>
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-1.5"><Label htmlFor="cap-eth">ETH</Label><Input id="cap-eth" inputMode="decimal" placeholder="0" value={policy.eth} onChange={(e) => set({ eth: e.target.value })} /></div>
         <div className="grid gap-1.5"><Label htmlFor="cap-usdc">USDC</Label><Input id="cap-usdc" inputMode="decimal" placeholder="0" value={policy.usdc} onChange={(e) => set({ usdc: e.target.value })} /></div>
@@ -80,6 +80,15 @@ function SpendLimits({ app, policy, onChange }: { app: string; policy: Policy; o
     </div>
   );
 }
+const SCOPE_INFO: Record<string, { icon: LucideIcon; title: string; text: string; write?: boolean }> = {
+  "identity:read": { icon: Fingerprint, title: "Identity", text: "Read the agent's ENS name, email, endpoint and verified accounts." },
+  "inbox:read": { icon: AtSign, title: "Read mail", text: "Read the agent's inbox and one-time codes." },
+  "inbox:send": { icon: Send, title: "Send mail", text: "Send email from the agent's address.", write: true },
+  "wallet:read": { icon: Eye, title: "Wallet balance", text: "See the wallet's balance, caps and payments." },
+  "wallet:spend": { icon: Wallet, title: "Spend", text: "Pay from the wallet, within the daily caps you set below.", write: true },
+};
+const describe = (s: string) => SCOPE_INFO[s] ?? { icon: ShieldCheck, title: s.split(":")[0], text: `Access: ${s.split(":")[1] ?? "use"}`, write: !s.endsWith(":read") };
+
 const toHex = (s: string) => `0x${[...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 
 /**
@@ -125,34 +134,62 @@ export default function ConnectPage() {
     }
   };
 
+  const chosen = all.filter((s) => scopes.includes(s)).length;
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground"><Logo size={20} />Agentflare</div>
-          <CardTitle>Authorize {app} to act as {agent}</CardTitle>
-          <CardDescription>Approving writes these permissions to ENS at <code className="rounded bg-muted px-1">{connection}</code>. Revoke them any time from the console.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <div className="overflow-hidden rounded-lg border">
-            <div className="flex justify-between border-b bg-muted px-4 py-2 text-xs font-semibold text-muted-foreground"><span>Permission</span><span>Access</span></div>
-            {all.map((s) => {
-              const [resource, access = "use"] = s.split(":");
-              return (
-                <label key={s} className="flex cursor-pointer items-center gap-3 border-b border-border-soft px-4 py-2.5 last:border-b-0 hover:bg-[#fafafa]">
-                  <Checkbox checked={scopes.includes(s)} onCheckedChange={(c) => setScopes(c ? [...scopes, s] : scopes.filter((x) => x !== s))} />
-                  <span className="flex-1 text-sm font-medium capitalize">{resource}</span>
-                  <Verdict ok={access === "read" ? undefined : true}>{access[0].toUpperCase() + access.slice(1)}</Verdict>
-                </label>
-              );
-            })}
+    <main className="min-h-screen bg-background">
+      <header className="flex h-14 items-center gap-2 border-b bg-card px-6">
+        <Logo size={24} /><span className="text-[17px] font-bold tracking-tight">Agentflare</span>
+        <span className="ml-3 hidden rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground sm:inline">Authorize an app</span>
+        <div className="flex-1" />
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="size-3.5 text-success" />Permissions are written to ENS</span>
+      </header>
+      <div className="mx-auto w-full max-w-2xl px-6 py-10">
+        <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+          <div className="flex flex-col items-center gap-4 border-b bg-muted/40 px-8 pt-8 pb-6 text-center">
+            <div className="flex items-center gap-3">
+              <AppMark app={app} size={52} className="rounded-xl shadow-sm" />
+              <span className="flex items-center gap-1 text-faint"><span className="h-px w-6 bg-border" /><ArrowLeftRight className="size-4" /><span className="h-px w-6 bg-border" /></span>
+              <span className="grid size-[52px] place-items-center rounded-xl bg-brand/10 ring-1 ring-brand/25"><Bot className="size-6 text-brand" /></span>
+            </div>
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight">{app} wants to act as <span className="text-brand">{agent || "your agent"}</span></h1>
+              <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
+                Approving registers <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-foreground">{connection || `app.${agent}`}</code> on ENS with the permissions below. Revoke it any time from the console.
+              </p>
+            </div>
           </div>
-          {spending ? <SpendLimits app={app} policy={policy} onChange={setPolicy} /> : null}
-          <Button disabled={busy || !scopes.length || !id || (spending && !hasCap)} onClick={() => authorize("jaw")}>Approve with passkey</Button>
-          <Button variant="link" size="sm" disabled={busy || !scopes.length || !id} onClick={() => authorize("browser")}>Use a browser wallet instead</Button>
-          {status ? <p className={`text-sm break-all ${status.error ? "text-destructive" : "text-muted-foreground"}`}>{status.text}</p> : null}
-        </CardContent>
-      </Card>
+          <div className="grid gap-4 p-6">
+            <details open className="group rounded-lg border">
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 select-none">
+                <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" />
+                <span className="text-sm font-semibold">Permissions</span>
+                <span className="rounded-full bg-muted px-2 py-px text-xs font-semibold text-muted-foreground tabular-nums">{chosen} of {all.length}</span>
+                <span className="ml-auto text-xs text-muted-foreground">Untick anything {app} shouldn&apos;t have</span>
+              </summary>
+              <div className="grid gap-2 border-t p-3 sm:grid-cols-2">
+                {all.map((s) => {
+                  const d = describe(s), on = scopes.includes(s);
+                  return (
+                    <label key={s} className={cn("flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 transition-colors", on ? "border-primary/40 bg-accent/40" : "hover:bg-muted/50")}>
+                      <Checkbox className="mt-0.5" checked={on} onCheckedChange={(c) => setScopes(c ? [...scopes, s] : scopes.filter((x) => x !== s))} />
+                      <d.icon className={cn("mt-0.5 size-4 shrink-0", d.write ? "text-brand" : "text-muted-foreground")} />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 text-sm font-medium">{d.title}<code className="text-[11px] font-normal text-muted-foreground">{s}</code></span>
+                        <span className="block text-xs text-muted-foreground">{d.text}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </details>
+            {spending ? <SpendLimits app={app} policy={policy} onChange={setPolicy} /> : null}
+            <Button size="lg" className="h-11" disabled={busy || !scopes.length || !id || (spending && !hasCap)} onClick={() => authorize("jaw")}><Fingerprint className="size-4" />Approve with passkey</Button>
+            <Button variant="link" size="sm" className="-mt-2" disabled={busy || !scopes.length || !id} onClick={() => authorize("browser")}>Use a browser wallet instead</Button>
+            {status ? <p className={`rounded-md px-3 py-2 text-center text-sm break-all ${status.error ? "bg-destructive-bg text-destructive" : "bg-muted text-muted-foreground"}`}>{status.text}</p> : null}
+          </div>
+        </div>
+        <p className="mt-4 text-center text-xs text-muted-foreground">Agentflare checks these permissions on ENS for every call {app} makes. Switching the agent off refuses every app at once.</p>
+      </div>
     </main>
   );
 }

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ago, fullTime, label, short } from "@/lib/format";
 import { useOwnerTx } from "@/lib/owner-tx";
-import type { Connection, LogRow } from "@/lib/types";
+import type { AppSpend, Connection, LogRow } from "@/lib/types";
 import { AppMark } from "@/components/agent/brand";
 import { Empty, Verdict } from "./bits";
 
@@ -43,6 +43,31 @@ export function EventsTable({ logs, showAgent }: { logs: LogRow[]; showAgent?: b
   );
 }
 
+const STATUS: Record<string, string> = { active: "Active", app_revoked: "Revoked", agent_revoked: "Agent off" };
+/** Short decimal for caps: four places, or two significant digits below 0.001. */
+const amount = (v: string) => { const n = Number(v); return !n ? "0" : n < 0.001 ? n.toPrecision(2) : String(Number(n.toFixed(4))); };
+
+/** The app's own daily caps as one bar per token: what is left today out of the cap. */
+function SpendCaps({ spend }: { spend: AppSpend }) {
+  return (
+    <div className="grid w-52 gap-2" title={`Session key ${spend.session_key} on ${spend.chain}, until ${fullTime(spend.expires_at)}`}>
+      {spend.spends.map((s) => {
+        const cap = Number(s.allowance), left = Number(s.remaining);
+        return (
+          <div key={s.token}>
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="font-semibold">{s.token}</span>
+              <span className="text-muted-foreground tabular-nums"><b className="font-semibold text-foreground">{amount(s.remaining)}</b> / {amount(s.allowance)} left</span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-brand" style={{ width: `${cap ? Math.min(100, (left / cap) * 100) : 0}%` }} /></div>
+          </div>
+        );
+      })}
+      <div className="font-mono text-[11px] text-muted-foreground">key {short(spend.session_key)} · resets daily</div>
+    </div>
+  );
+}
+
 /** App connections with their ENS scopes; Revoke and Restore rewrite the scopes record on-chain (own agents only). */
 export function AppsTable({ connections, showAgent, onChange }: { connections: Connection[]; showAgent?: boolean; onChange: () => void }) {
   const { action } = useOwnerTx();
@@ -72,13 +97,8 @@ export function AppsTable({ connections, showAgent, onChange }: { connections: C
               </TableCell>
               {showAgent ? <TableCell>{c.agent_name ? label(c.agent_name) : "—"}</TableCell> : null}
               <TableCell className="max-w-64"><div className="flex flex-wrap gap-1">{c.scopes.length ? c.scopes.map((s) => <code key={s} className="rounded bg-muted px-1.5 py-0.5 text-xs">{s}</code>) : <span className="text-muted-foreground">none</span>}</div></TableCell>
-              <TableCell className="whitespace-nowrap">{c.spend ? (
-                <div title={`Session key ${c.spend.session_key} on ${c.spend.chain}, until ${fullTime(c.spend.expires_at)}`}>
-                  {c.spend.spends.map((s) => <div key={s.token} className="text-sm">{s.remaining} of {s.allowance} {s.token} left today</div>)}
-                  <div className="font-mono text-xs text-muted-foreground">key {short(c.spend.session_key)} · {c.spend.calls} allowed {c.spend.calls === 1 ? "call" : "calls"}</div>
-                </div>
-              ) : <span className="text-muted-foreground">Agent allowance</span>}</TableCell>
-              <TableCell><Verdict ok={active}>{c.status}</Verdict></TableCell>
+              <TableCell>{c.spend ? <SpendCaps spend={c.spend} /> : <span className="text-muted-foreground">Agent allowance</span>}</TableCell>
+              <TableCell><Verdict ok={active}>{STATUS[c.status] ?? c.status}</Verdict></TableCell>
               <TableCell title={fullTime(c.created_at)}>{ago(c.created_at)}</TableCell>
               <TableCell className="text-right">
                 {c.confirmed && c.mine !== false ? (
