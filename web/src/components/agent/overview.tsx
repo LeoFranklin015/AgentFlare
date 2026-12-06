@@ -8,10 +8,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api } from "@/lib/api";
 import { ago, fullTime, isAddress, label, plural, short } from "@/lib/format";
 import { useOwnerTx } from "@/lib/owner-tx";
 import { href } from "@/lib/routes";
-import type { Agent } from "@/lib/types";
+import type { Agent, Tx } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AppMark, Brand } from "./brand";
 
@@ -260,6 +261,46 @@ function AccountsCard(p: Props) {
   );
 }
 
+/** Optional listing in the ERC-8004 IdentityRegistry, linked back to the ENS name by an ENSIP-25 record. */
+function Erc8004Card(p: Props) {
+  const { approve, action } = useOwnerTx();
+  const [busy, setBusy] = useState(false), e = p.agent.erc8004;
+  const link = async (hash: string) => { if (await action(p.agent.name, "erc8004_link", { hash }, "Linked to the ENS name")) p.onChange(); };
+  const register = async () => {
+    setBusy(true);
+    try {
+      const { tx } = await api<{ tx: Tx }>(`/api/agents/${p.agent.name}/tx`, { body: { action: "erc8004_register" } });
+      const hash = await approve([tx], "Registered on ERC-8004");
+      if (hash) await link(hash);
+    } finally { setBusy(false); }
+  };
+  const relink = async () => { setBusy(true); try { if (await action(p.agent.name, "erc8004_link", {}, "Linked to the ENS name")) p.onChange(); } finally { setBusy(false); } };
+  return (
+    <Card className="gap-0 pb-0">
+      <CardHeader className="flex flex-row items-start justify-between gap-4 border-b pb-4">
+        <div>
+          <CardTitle className="text-base">ERC-8004 registry</CardTitle>
+          <CardDescription className="mt-1">Optional: list the agent in the ERC-8004 IdentityRegistry on Sepolia. An ENSIP-25 record on {p.agent.name} proves the entry is yours.</CardDescription>
+        </div>
+        {!e ? <Button disabled={busy} onClick={register}>Register on ERC-8004</Button> : e.linked ? null : <Button disabled={busy} onClick={relink}>Link ENS name</Button>}
+      </CardHeader>
+      {e ? (
+        <dl className="px-5 py-3">
+          <Record k="agent id" v={e.id} copy />
+          <Record k="registry" v={e.registry} copy />
+          <Record k="ENSIP-25" v={e.linked ? "Linked" : "Not linked yet"} />
+          <Record k="registration" v={p.agent.registration_uri} copy />
+        </dl>
+      ) : (
+        <div className="flex items-center gap-3 px-5 py-3 text-sm text-muted-foreground">
+          <ShieldCheck className="size-4 shrink-0 text-faint" />Not listed. Registering mints an ERC-8004 identity to your passkey account that points to{" "}
+          <a className="font-mono text-xs underline" href={p.agent.registration_uri} target="_blank" rel="noreferrer">agent-registration.json</a>.
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function AgentOverview(p: Props) {
   return (
     <div className="grid gap-5">
@@ -271,6 +312,7 @@ export function AgentOverview(p: Props) {
       </div>
       <LeaseCard {...p} />
       <AccountsCard {...p} />
+      <Erc8004Card {...p} />
     </div>
   );
 }

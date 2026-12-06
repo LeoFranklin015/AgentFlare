@@ -31,7 +31,10 @@ export interface Agent {
   name: string; owner: string; resolver: string; agent_key: Hex; mcp_url: string; email: string; live: boolean;
   records: Record<string, string>; connections: Connection[]; logs: LogRow[]; unread: number;
   accounts: VerifiedAccount[]; lease: Lease | null; wallet: Wallet | null; jaw_api_key: string;
+  erc8004: Erc8004 | null; registration_uri: string;
 }
+/** The agent's entry in the ERC-8004 IdentityRegistry and whether its ENSIP-25 record links back to it. */
+export interface Erc8004 { id: string; registry: string; linked: boolean }
 export interface AgentSummary { name: string; live: boolean; connections: number; unread: number; email: string; mcp_url: string }
 export interface Tx { to: Hex; data: Hex; from?: Hex; label?: string }
 export interface Inspect { name: string; owner: string; owned: boolean; operator: boolean; subregistry: string | null; expiry: number; can_delegate: boolean; imported: boolean }
