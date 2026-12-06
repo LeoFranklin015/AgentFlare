@@ -13,7 +13,7 @@ import { useOwnerTx } from "@/lib/owner-tx";
 import { href } from "@/lib/routes";
 import type { Agent } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { AppLogo, Brand } from "./brand";
+import { AppMark, Brand } from "./brand";
 
 type Props = { agent: Agent; onChange: () => void };
 
@@ -40,53 +40,42 @@ function Meter({ value, tone = "primary" }: { value: number; tone?: "primary" | 
   );
 }
 
-function Metric({ title, value, children }: { title: string; value: ReactNode; children?: ReactNode }) {
+function Fact({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 px-5 py-4">
-      <div className="text-xs text-muted-foreground">{title}</div>
-      <div className="mt-0.5 truncate text-lg font-semibold tabular-nums">{value}</div>
-      {children ? <div className="mt-1.5 text-xs text-muted-foreground">{children}</div> : null}
+    <div className="min-w-0">
+      <div className="text-[11px] text-muted-foreground">{title}</div>
+      <div className="truncate text-sm font-semibold tabular-nums">{children}</div>
     </div>
   );
 }
 
-/** Live state with the on-chain switch, and the lease and traffic numbers that go with it. */
+/** One row: live state with the on-chain switch, the lease, and traffic. */
 function StatusPanel(p: Props) {
   const { busy, run } = useAction(p), { live, lease, logs } = p.agent;
   const since = Date.now() / 1000 - DAY, today = logs.filter((l) => l.ts >= since);
   const blocked = today.filter((l) => l.verdict === "refused").length, last = logs[0];
   const left = lease ? daysLeft(lease.expiry) : 0;
   return (
-    <Card className="gap-0 py-0">
-      <div className={cn("flex items-center gap-4 px-5 py-4", live ? "bg-success-bg/60" : "bg-destructive-bg/70")}>
-        <span className="relative flex size-3 shrink-0">
+    <Card className={cn("flex-row flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3", live ? "border-[#cfe6c4] bg-success-bg/40" : "border-[#f5c6c0] bg-destructive-bg/50")}>
+      <div className="flex items-center gap-2.5" title={live ? "Switching off revokes the agent key's role on-chain: every app is refused and inbound mail bounces." : "Switching on re-grants the agent key's role on-chain."}>
+        <span className="relative flex size-2.5 shrink-0">
           {live ? <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-40 motion-reduce:hidden" /> : null}
-          <span className={cn("relative inline-flex size-3 rounded-full", live ? "bg-success" : "bg-destructive")} />
+          <span className={cn("relative inline-flex size-2.5 rounded-full", live ? "bg-success" : "bg-destructive")} />
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold">{live ? "Agent is live" : "Agent is off"}</div>
-          <p className="text-sm text-muted-foreground">
-            {live
-              ? "Apps can call tools and mail is accepted. Switching off revokes the agent key's role on-chain: every app is refused and inbound mail bounces."
-              : "Every app is refused and inbound mail bounces with 550. Switching on re-grants the agent key's role on-chain."}
-          </p>
+        <div>
+          <div className="text-sm font-semibold">{live ? "Agent is live" : "Agent is off"}</div>
+          <div className="text-[11px] text-muted-foreground">{live ? "Apps and mail accepted" : "Apps refused, mail bounces"}</div>
         </div>
-        <label className="flex shrink-0 items-center gap-2.5 text-sm font-medium">
-          <span className={live ? "text-success" : "text-destructive"}>{live ? "On" : "Off"}</span>
-          <Switch aria-label="Agent switch" checked={live} disabled={busy} onCheckedChange={() => run(live ? "revoke_agent" : "restore_agent", {}, live ? "Agent turned off" : "Agent turned on")} />
-        </label>
       </div>
-      <div className="grid divide-y border-t border-border-soft sm:grid-cols-3 sm:divide-x sm:divide-y-0 [&>*]:border-border-soft">
-        <Metric title="Lease" value={lease ? `${left} days left` : "Not leased"}>
-          {lease ? <><Meter value={left / (lease.maxLease / DAY)} tone={left < 7 ? "destructive" : "primary"} /><div className="mt-1.5">Ends {new Date(lease.expiry * 1000).toLocaleDateString()}</div></> : "The name does not expire."}
-        </Metric>
-        <Metric title="Calls in the last 24 hours" value={`${today.length}${today.length === logs.length && logs.length >= 50 ? "+" : ""}`}>
-          {blocked ? <span className="text-destructive">{blocked} blocked</span> : "None blocked"}
-        </Metric>
-        <Metric title="Last activity" value={last ? <span title={fullTime(last.ts)}>{ago(last.ts)}</span> : "None yet"}>
-          {last ? <span className="font-mono">{last.connection_name ? `${label(last.connection_name)} · ` : ""}{last.tool ?? last.kind}</span> : "Connect an app to get started."}
-        </Metric>
-      </div>
+      <Fact title="Lease">
+        {lease ? <span className={left < 7 ? "text-destructive" : undefined} title={`Ends ${fullTime(lease.expiry)}`}>{left} days left</span> : "No expiry"}
+      </Fact>
+      <Fact title="Calls (24h)">{today.length}{today.length === logs.length && logs.length >= 50 ? "+" : ""}{blocked ? <span className="ml-1.5 font-normal text-destructive">{blocked} blocked</span> : null}</Fact>
+      <Fact title="Last activity">{last ? <span title={fullTime(last.ts)}>{ago(last.ts)} <span className="font-mono text-xs font-normal text-muted-foreground">{last.tool ?? last.kind}</span></span> : "None yet"}</Fact>
+      <label className="ml-auto flex shrink-0 items-center gap-2 text-sm font-medium">
+        <span className={live ? "text-success" : "text-destructive"}>{live ? "On" : "Off"}</span>
+        <Switch aria-label="Agent switch" checked={live} disabled={busy} onCheckedChange={() => run(live ? "revoke_agent" : "restore_agent", {}, live ? "Agent turned off" : "Agent turned on")} />
+      </label>
     </Card>
   );
 }
@@ -120,7 +109,7 @@ function Capabilities({ agent: a }: Props) {
       <Capability to={href.agent(a.name, "apps")} icon={<Plug className="size-4" />} title="Apps" value={apps.length ? `${plural(apps.length, "app")} connected` : "No apps yet"} detail={apps.length ? apps.map((c) => c.app).join(", ") : "Add the MCP URL to an MCP client"}>
         {apps.length ? (
           <div className="flex -space-x-1.5">
-            {apps.slice(0, 5).map((c) => <span key={c.connection_name} className="grid size-6 place-items-center rounded-full bg-neutral-900 ring-2 ring-card"><AppLogo app={c.app} size={13} /></span>)}
+            {apps.slice(0, 5).map((c) => <AppMark key={c.connection_name} app={c.app} size={24} className="rounded-full ring-2 ring-card" />)}
           </div>
         ) : null}
       </Capability>

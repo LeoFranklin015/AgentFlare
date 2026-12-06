@@ -2,18 +2,19 @@ export type Hex = `0x${string}`;
 
 export interface LogRow { ts: number; agent_name?: string; connection_name: string | null; kind: string; tool: string | null; verdict: "ok" | "refused"; reason: string | null }
 export interface MailRow { id: string; agent_name?: string; direction: "in" | "out"; from_addr: string; from_name: string | null; to_addr: string; subject: string | null; snippet?: string; otp_code: string | null; read_at: number | null; received_at: number }
-export interface Message extends MailRow { text: string | null; links: string[]; otp: { code: string; confidence: number } | null }
+export interface Message extends MailRow { text: string | null; html: string | null; links: string[]; otp: { code: string; confidence: number } | null }
 /** An app's own session key on Sepolia: its daily caps and what it has spent today. */
 export interface AppSpend {
   chain: string; account: string; session_key: string; period: string; calls: number; gas_balance_eth: string; expires_at: number;
   spends: { token: "ETH" | "USDC"; allowance: string; spent_today: string; remaining: string }[];
 }
-export interface Connection { connection_name: string; agent_name?: string; app: string; consent_tx?: string | null; confirmed: number; created_at: number; scopes: string[]; status: string; spend?: AppSpend | null }
+export interface Connection { connection_name: string; agent_name?: string; mine?: boolean; app: string; consent_tx?: string | null; confirmed: number; created_at: number; scopes: string[]; status: string; spend?: AppSpend | null }
 export interface Named { name: string; requests: number; refused: number }
-export interface ZoneSummary extends Named { added_at: number; agents: number; imported: boolean; names: Named[] }
-export interface ZoneAgent { name: string; live: boolean; connections: number; unread: number; email: string; mcp_url: string; hostname: string; resolver: string }
+/** `shared`: Agentflare's own parent, listed for every account with every agent's totals (`all_agents`, `all_requests`). */
+export interface ZoneSummary extends Named { added_at: number; agents: number; imported: boolean; names: Named[]; shared?: boolean; all_agents?: number; all_requests?: number }
+export interface ZoneAgent { name: string; mine: boolean; live: boolean; connections: number; unread: number; email: string; mcp_url: string; hostname: string; resolver: string }
 export interface Zone {
-  name: string; added_at: number; owner: string | null; owned: boolean; role: string; subregistry: string | null; expiry: number;
+  name: string; added_at: number; owner: string | null; owned: boolean; readonly: boolean; role: string; subregistry: string | null; expiry: number;
   universal_resolver: string; edge_domain: string; mail_domain: string;
   agents: ZoneAgent[]; connections: Connection[]; logs: LogRow[]; hourly: { h: number; ok: number; refused: number }[];
   tools: { kind: string; tool: string; ok: number; refused: number }[]; mail: MailRow[];

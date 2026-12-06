@@ -33,11 +33,24 @@ function SidebarHeader({ name, sub }: { name: string; sub: string }) {
   );
 }
 
-function NavLink({ to, active, icon: Icon, children }: { to: string; active: boolean; icon: typeof Home; children: ReactNode }) {
+function NavLink({ to, active, icon: Icon, tag, children }: { to: string; active: boolean; icon: typeof Home; tag?: string; children: ReactNode }) {
   return (
     <Link href={to} className={cn("my-px flex items-center gap-2.5 rounded-[4px] px-2.5 py-[7px] text-sm text-foreground hover:bg-muted", active && "bg-accent font-semibold text-accent-foreground hover:bg-accent")}>
-      <Icon className={cn("size-4 shrink-0", active ? "text-accent-foreground" : "text-muted-foreground")} /><span className="truncate">{children}</span>
+      <Icon className={cn("size-4 shrink-0", active ? "text-accent-foreground" : "text-muted-foreground")} /><span className="flex-1 truncate">{children}</span>
+      {tag ? <span className="rounded-[3px] bg-muted px-1.5 py-px text-[10.5px] font-semibold text-muted-foreground">{tag}</span> : null}
     </Link>
+  );
+}
+
+function NavGroup({ title, to, count, children }: { title: string; to?: string; count?: number; children: ReactNode }) {
+  return (
+    <div className="mt-4">
+      <div className="mx-2.5 mb-1 flex items-center justify-between text-[11px] font-semibold tracking-wider text-faint uppercase">
+        {to ? <Link href={to} className="hover:text-primary">{title}</Link> : <span>{title}</span>}
+        {count !== undefined ? <span className="tabular-nums">{count}</span> : null}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -65,20 +78,24 @@ function Sidebar() {
     }
     return (
       <nav>
-        <SidebarHeader name={current.zone} sub="ENSv2 · Sepolia" />
+        <SidebarHeader name={current.zone} sub={z?.shared && !z.imported ? "Agentflare's shared name" : "ENSv2 · Sepolia"} />
         {SECTIONS.filter(([s]) => s !== "settings" || z?.imported).map(([s, title, icon]) => (
           <NavLink key={s} to={href.zone(current.zone, s)} active={current.section === s} icon={icon}>{title}</NavLink>
         ))}
       </nav>
     );
   }
+  const domains = (zones ?? []).filter((z) => z.imported || z.shared), agents = (zones ?? []).flatMap((z) => z.names);
   return (
     <nav>
       <NavLink to={href.home()} active={path === "/"} icon={Home}>Account home</NavLink>
-      <NavLink to={href.agents()} active={path.startsWith("/agents")} icon={Bot}>Agents</NavLink>
-      <h6 className="mx-2.5 mt-3.5 mb-1 text-xs font-semibold text-faint">Names</h6>
-      {(zones ?? []).flatMap((z) => z.imported ? [{ name: z.name, to: href.zone(z.name), icon: Globe }] : z.names.map((n) => ({ name: n.name, to: href.agent(n.name), icon: Bot })))
-        .map((r) => <NavLink key={r.name} to={r.to} active={false} icon={r.icon}>{r.name}</NavLink>)}
+      <NavGroup title="Domains" count={domains.length}>
+        {domains.map((z) => <NavLink key={z.name} to={href.zone(z.name)} active={false} icon={Globe} tag={z.shared && !z.imported ? "Shared" : undefined}>{z.name}</NavLink>)}
+      </NavGroup>
+      <NavGroup title="Agents" to={href.agents()} count={agents.length}>
+        {agents.length ? agents.map((n) => <NavLink key={n.name} to={href.agent(n.name)} active={false} icon={Bot}>{n.name}</NavLink>)
+          : <p className="px-2.5 py-1 text-xs text-muted-foreground">No agents yet.</p>}
+      </NavGroup>
     </nav>
   );
 }
@@ -88,7 +105,7 @@ function GoTo() {
   const router = useRouter(), { zones } = useZones();
   const [q, setQ] = useState(""), [open, setOpen] = useState(false);
   const targets = (zones ?? []).flatMap((z) => [
-    ...(z.imported ? [{ name: z.name, to: href.zone(z.name), kind: "Name" }] : []),
+    ...(z.imported || z.shared ? [{ name: z.name, to: href.zone(z.name), kind: "Domain" }] : []),
     ...z.names.map((n) => ({ name: n.name, to: href.agent(n.name), kind: "Agent" })),
   ]);
   const hits = targets.filter((t) => t.name.includes(q.trim().toLowerCase())).slice(0, 6);
