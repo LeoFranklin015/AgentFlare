@@ -7,17 +7,17 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { api } from "./api";
 import { errorText } from "./format";
 import { useAuth } from "./auth";
-import { sendViaSession } from "./jaw";
+import { sendViaSession, sendWithPasskey } from "./jaw";
 import type { Hex, Tx } from "./types";
 
 type Send = (txs: Tx[], done?: string) => Promise<Hex | null>;
-interface OwnerTx { send: Send; action: (agent: string, action: string, extra?: Record<string, unknown>, done?: string) => Promise<Hex | null> }
+interface OwnerTx { send: Send; approve: Send; action: (agent: string, action: string, extra?: Record<string, unknown>, done?: string) => Promise<Hex | null> }
 
 const OwnerTxContext = createContext<OwnerTx | null>(null);
 
 /**
- * Runs owner transactions on Sepolia from the owner's JAW account. The first one asks for a session approval,
- * explained in a dialog before JAW opens.
+ * Runs owner transactions on Sepolia from the owner's JAW account. `approve` asks for the passkey every time and sends
+ * one batch; `send` uses the browser's session key, whose one-time approval is explained in a dialog before JAW opens.
  */
 export function OwnerTxProvider({ children }: { children: ReactNode }) {
   const { address } = useAuth();
@@ -44,6 +44,19 @@ export function OwnerTxProvider({ children }: { children: ReactNode }) {
     }
   }, [address]);
 
+  const approve = useCallback<Send>(async (txs, done) => {
+    if (!address) return null;
+    const id = toast.loading("Preparing…");
+    try {
+      const hash = await sendWithPasskey(address, txs, (m) => toast.loading(m, { id }));
+      toast.success(done ?? "Done", { id });
+      return hash;
+    } catch (e) {
+      toast.error(errorText(e), { id });
+      return null;
+    }
+  }, [address]);
+
   const action = useCallback<OwnerTx["action"]>(async (agent, act, extra = {}, done) => {
     try {
       const { tx } = await api<{ tx: Tx }>(`/api/agents/${agent}/tx`, { body: { action: act, ...extra } });
@@ -52,7 +65,7 @@ export function OwnerTxProvider({ children }: { children: ReactNode }) {
   }, [send]);
 
   return (
-    <OwnerTxContext.Provider value={{ send, action }}>
+    <OwnerTxContext.Provider value={{ send, approve, action }}>
       {children}
       <Dialog open={open} onOpenChange={(o) => !o && close(false)}>
         <DialogContent className="max-w-[440px] gap-0 rounded-[14px] px-8 pt-9 pb-7 text-center sm:max-w-[440px]">

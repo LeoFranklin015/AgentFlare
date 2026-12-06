@@ -109,7 +109,6 @@ export async function canBatch(from: Hex): Promise<boolean> {
   try {
     const caps = (await connected().request({ method: "wallet_getCapabilities", params: [from, [SEPOLIA_HEX]] } as never)) as Capabilities;
     const c = caps?.[SEPOLIA_HEX] ?? caps?.[String(sepolia.id)];
-    console.info("wallet_getCapabilities", from, caps);
     if (c?.atomic?.status === "unsupported") return false;
     return true;
   } catch {

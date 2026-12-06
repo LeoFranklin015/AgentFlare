@@ -35,7 +35,7 @@ const linkTxs = (registry: Address, parentRegistry: Address, label: string, owne
 
 /**
  * The agent's own UserRegistry for app subnames: `deploy` creates it with the owner's app roles and a temporary link
- * role; `link` (calls on the new registry, so sent in a later batch) points it at the agent name and drops that role.
+ * role; `link` (calls on the new registry, so they follow `deploy`) points it at the agent name and drops that role.
  */
 export async function buildAppRegistryTxs(pc: PublicClient, p: { owner: Address; parentRegistry: Address; label: string; name: string }) {
   const factory = contract("VerifiableFactory"), userReg = contract("UserRegistryImpl");
@@ -48,9 +48,9 @@ export async function buildAppRegistryTxs(pc: PublicClient, p: { owner: Address;
 }
 
 /**
- * The owner's creation transactions for <label>.<parent>, in two batches: `txs` deploys the resolver and app registry
- * and registers the name; `followup` calls the contracts `txs` deployed (JAW's permission checker only accepts
- * targets that already exist). Deployed addresses are predicted by simulating the CREATE2 deploys from the owner.
+ * The owner's creation transactions for <label>.<parent>, sent as one batch: deploy the resolver and app registry,
+ * register the name, link the app registry and switch the agent on. Deployed addresses are predicted by simulating
+ * the CREATE2 deploys from the owner.
  */
 export async function buildCreateTxs(pc: PublicClient, p: { owner: Address; parent: string; label: string; agentKey: Address; mcpUrl: string; email: string; context: string; consent?: { expiresAt: bigint; signature: Hex } }) {
   const parentLabels = p.parent.split(".");
@@ -72,14 +72,15 @@ export async function buildCreateTxs(pc: PublicClient, p: { owner: Address; pare
     { label: "Deploy the agent's resolver with its records", to: factory.address, data: encodeFunctionData({ abi: factory.abi, functionName: "deployProxy", args: deployArgs }) },
     apps.deploy,
     { label: `Register ${name}`, to: sub, data: encodeFunctionData({ abi: userReg.abi, functionName: "register", args: [p.label, p.owner, apps.registry, resolver, AGENT_NAME_ROLES, exp] }) },
+    ...apps.link,
+    { label: "Turn the agent on (grant agent-status role)", to: resolver, data: grantStatusRole(name, p.agentKey) },
   ];
-  const followup: Tx[] = [...apps.link, { label: "Turn the agent on (grant agent-status role)", to: resolver, data: grantStatusRole(name, p.agentKey) }];
-  return { name, resolver, txs, followup };
+  return { name, resolver, txs };
 }
 
-/** Remaining transactions for a half-created agent, batched like `buildCreateTxs`. */
+/** Remaining transactions for a half-created agent, in the order `buildCreateTxs` sends them. */
 export async function buildResumeTxs(pc: PublicClient, p: { owner: Address; parent: string; label: string; agentKey: Address; resolver: Address; registered: boolean; live: boolean }) {
-  const name = `${p.label}.${p.parent}`, txs: Tx[] = [], followup: Tx[] = [];
+  const name = `${p.label}.${p.parent}`, txs: Tx[] = [];
   const eth = contract("ETHRegistry"), userReg = contract("UserRegistryImpl"), parentLabel = p.parent.split(".")[0];
   const sub = getAddress((await pc.readContract({ ...eth, functionName: "getSubregistry", args: [parentLabel] } as any)) as Address);
   if (!p.registered) {
@@ -87,12 +88,12 @@ export async function buildResumeTxs(pc: PublicClient, p: { owner: Address; pare
     const exp = expiry > 0n ? expiry : BigInt(Math.floor(Date.now() / 1000) + 300 * 86400);
     const apps = await buildAppRegistryTxs(pc, { owner: p.owner, parentRegistry: sub, label: p.label, name });
     txs.push(apps.deploy, { label: `Register ${name}`, to: sub, data: encodeFunctionData({ abi: userReg.abi, functionName: "register", args: [p.label, p.owner, apps.registry, p.resolver, AGENT_NAME_ROLES, exp] }) });
-    followup.push(...apps.link);
+    txs.push(...apps.link);
   } else {
     const apps = await appRegistryOf(pc, name);
     const linked = apps && (((await pc.readContract({ address: apps, abi: userReg.abi, functionName: "getParent", args: [] } as any).catch(() => [zeroAddress, ""])) as [Address, string])[1] === p.label);
-    if (apps && !linked) followup.push(...linkTxs(apps, sub, p.label, p.owner));
+    if (apps && !linked) txs.push(...linkTxs(apps, sub, p.label, p.owner));
   }
-  if (!p.live) followup.push({ label: "Turn the agent on (grant agent-status role)", to: p.resolver, data: grantStatusRole(name, p.agentKey) });
-  return txs.length ? { txs, followup } : { txs: followup, followup: [] };
+  if (!p.live) txs.push({ label: "Turn the agent on (grant agent-status role)", to: p.resolver, data: grantStatusRole(name, p.agentKey) });
+  return { txs };
 }

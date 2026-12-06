@@ -15,9 +15,9 @@ import { href } from "@/lib/routes";
 import type { Tx } from "@/lib/types";
 import { useZones } from "@/lib/zones";
 
-/** Creates an agent under a name the owner holds: Agentflare builds the ENS transactions, the owner's JAW account sends them. */
+/** Creates an agent under a name the owner holds: Agentflare builds the ENS transactions, the owner approves them as one batch with the JAW passkey. */
 export default function CreateAgentPage() {
-  const zone = useSearchParams().get("name") ?? "", router = useRouter(), { send } = useOwnerTx(), { refresh } = useZones();
+  const zone = useSearchParams().get("name") ?? "", router = useRouter(), { approve } = useOwnerTx(), { refresh } = useZones();
   const [form, setForm] = useState({ label: "", context: "", lease_days: "30" });
   const [busy, setBusy] = useState<string | null>(null);
   const labelValue = form.label.trim().toLowerCase();
@@ -25,14 +25,9 @@ export default function CreateAgentPage() {
   const create = async () => {
     setBusy("Preparing…");
     try {
-      const p = await api<{ name: string; txs: Tx[]; followup?: Tx[] }>("/api/agents/prepare", { body: { parent: zone, label: labelValue, context: form.context.trim() || undefined, lease_days: Number(form.lease_days) } });
-      setBusy("Sending from your JAW account…");
-      if (!(await send(p.txs, p.followup?.length ? "Name registered" : "Transactions confirmed"))) { setBusy(null); return; }
-      // The second batch calls the contracts the first one deployed.
-      if (p.followup?.length) {
-        setBusy("Linking the app registry and switching the agent on…");
-        if (!(await send(p.followup, "Agent switched on"))) { setBusy(null); return; }
-      }
+      const p = await api<{ name: string; txs: Tx[] }>("/api/agents/prepare", { body: { parent: zone, label: labelValue, context: form.context.trim() || undefined, lease_days: Number(form.lease_days) } });
+      setBusy("Approve in JAW…");
+      if (!(await approve(p.txs, `${p.name} registered on Sepolia`))) { setBusy(null); return; }
       setBusy("Waiting for ENS…");
       await confirmAgent(p.name, 20, 4000, 4000);
       await refresh();

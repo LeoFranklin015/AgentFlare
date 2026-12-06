@@ -147,6 +147,20 @@ export async function sendViaSession(owner: string, txs: Tx[], confirm: () => Pr
   return r.receipt.transactionHash;
 }
 
+/** Call gas for owner batches sent with the passkey: agent creation deploys two proxies and sets up roles in one batch. */
+const PASSKEY_BATCH_CALL_GAS = 6_000_000n;
+
+/** Sends owner transactions on Sepolia as one batch from the owner's JAW account, approved with the passkey. Agentflare tops up its gas first. */
+export async function sendWithPasskey(owner: string, txs: Tx[], notify: (m: string) => void): Promise<Hex> {
+  notify("Preparing gas…");
+  const funded = await api<{ hash?: Hex }>("/api/jaw/topup", { body: {} }).catch(() => null);
+  if (funded?.hash) await sepoliaClient.waitForTransactionReceipt({ hash: funded.hash });
+  const account = await connect(SEPOLIA);
+  if (account.toLowerCase() !== owner.toLowerCase()) throw new Error(`JAW is on ${account}, but you signed in as ${owner}`);
+  notify(txs.length > 1 ? `Approve ${txs.length} calls as one transaction in JAW…` : "Approve in JAW…");
+  return sendCallsAndWait(SEPOLIA, account, txs.map((t) => ({ to: t.to, data: t.data })), PASSKEY_BATCH_CALL_GAS, () => notify("Confirming on Sepolia…"));
+}
+
 export async function baseSepoliaBalance(address: string) {
   const r = await fetch(BASE_SEPOLIA_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [address, "latest"] }) });
   return BigInt((await r.json()).result ?? "0x0");
@@ -180,10 +194,11 @@ const SESSION_GRANT_CALL_GAS = 1_500_000n;
 const heavyGasLimits = (callGas: bigint) => ({ optional: true, callGasLimit: `0x${callGas.toString(16)}`, verificationGasLimit: "0x493e0" });
 
 /** Sends calls from the JAW account and waits for the transaction hash. */
-export async function sendCallsAndWait(chainId: string, from: Hex, calls: { to: Hex; data?: Hex; value?: Hex }[], callGas?: bigint): Promise<Hex> {
+export async function sendCallsAndWait(chainId: string, from: Hex, calls: { to: Hex; data?: Hex; value?: Hex }[], callGas?: bigint, onSent?: () => void): Promise<Hex> {
   const capabilities = callGas ? { gasLimits: heavyGasLimits(callGas) } : undefined;
   const sent = (await jaw().request({ method: "wallet_sendCalls", params: [{ version: "2.0.0", chainId, from, calls, capabilities }] })) as string | { id: string };
   const id = typeof sent === "string" ? sent : sent.id;
+  onSent?.();
   for (let i = 0; i < 90; i++) {
     const s = (await jaw().request({ method: "wallet_getCallsStatus", params: [id] })) as { status: number | string; receipts?: { transactionHash: Hex; status: string }[] };
     const r = s.receipts?.[0];
