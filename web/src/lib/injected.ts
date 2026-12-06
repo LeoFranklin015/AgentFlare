@@ -1,5 +1,4 @@
 "use client";
-import { useEffect, useState } from "react";
 import { createPublicClient, http, type EIP1193Provider } from "viem";
 import { sepolia } from "viem/chains";
 import { api } from "./api";
@@ -9,53 +8,57 @@ const SEPOLIA_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
 const SEPOLIA_HEX = "0xaa36a7";
 const sepoliaClient = createPublicClient({ chain: sepolia, transport: http(SEPOLIA_RPC) });
 
-/** A wallet the owner can connect: one announced by the browser (EIP-6963), or WalletConnect through Reown. */
-export interface WalletOption { id: string; name: string; icon?: string; provider: () => Promise<EIP1193Provider> }
-type Announce = CustomEvent<{ info: { name: string; icon: string; rdns: string }; provider: EIP1193Provider }>;
-
-const WALLETCONNECT_ICON = "/brands/walletconnect.svg";
 let active: EIP1193Provider | null = null;
-let reown: Promise<EIP1193Provider> | null = null;
 
 function legacy(): EIP1193Provider | undefined {
   return (window as unknown as { ethereum?: EIP1193Provider }).ethereum;
 }
 
-/** WalletConnect via Reown's modal (QR code and mobile wallets), loaded only when picked. */
-function walletConnect(projectId: string): Promise<EIP1193Provider> {
-  reown ??= import("@walletconnect/ethereum-provider")
-    .then(({ EthereumProvider }) => EthereumProvider.init({
-      projectId,
-      chains: [sepolia.id],
-      rpcMap: { [sepolia.id]: SEPOLIA_RPC },
-      showQrModal: true,
+type AppKit = import("@reown/appkit").AppKit;
+let appKit: Promise<AppKit> | null = null;
+
+/** Reown AppKit on Sepolia, created on first use: one modal for browser wallets, mobile wallets and WalletConnect QR. */
+function reown(): Promise<AppKit> {
+  appKit ??= Promise.all([
+    api<{ reown_project_id?: string }>("/api/config"),
+    import("@reown/appkit"),
+    import("@reown/appkit-adapter-ethers"),
+    import("@reown/appkit/networks"),
+  ]).then(([config, { createAppKit }, { EthersAdapter }, { sepolia: network }]) => {
+    if (!config.reown_project_id) throw new Error("Wallet connections are not configured on this server");
+    return createAppKit({
+      adapters: [new EthersAdapter()],
+      networks: [network],
+      defaultNetwork: network,
+      projectId: config.reown_project_id,
       metadata: { name: "Agentflare", description: "The network layer for agents", url: location.origin, icons: [`${location.origin}/logo.png`] },
-    }))
-    .then(async (p) => {
-      if (!p.session) await p.connect();
-      return p as unknown as EIP1193Provider;
-    })
-    .catch((e) => { reown = null; throw e; });
-  return reown;
+      features: { analytics: false, email: false, socials: false, swaps: false, onramp: false, send: false, history: false },
+      themeMode: "light",
+    });
+  }).catch((e) => { appKit = null; throw e; });
+  return appKit;
 }
 
-/** Wallets the owner can connect here: browser wallets (MetaMask, Rabby, Coinbase Wallet, …) and WalletConnect. */
-export function useWallets(): WalletOption[] {
-  const [found, setFound] = useState<WalletOption[]>([]);
-  const [projectId, setProjectId] = useState("");
-  useEffect(() => {
-    const onAnnounce = (e: Event) => {
-      const { info, provider } = (e as Announce).detail;
-      setFound((ws) => (ws.some((w) => w.id === info.rdns) ? ws : [...ws, { id: info.rdns, name: info.name, icon: info.icon, provider: async () => provider }]));
-    };
-    window.addEventListener("eip6963:announceProvider", onAnnounce);
-    window.dispatchEvent(new Event("eip6963:requestProvider"));
-    api<{ reown_project_id?: string }>("/api/config").then((c) => setProjectId(c.reown_project_id ?? "")).catch(() => {});
-    return () => window.removeEventListener("eip6963:announceProvider", onAnnounce);
-  }, []);
-  const eth = typeof window === "undefined" ? undefined : legacy();
-  const browser = found.length || !eth ? found : [{ id: "injected", name: "Browser wallet", provider: async () => eth }];
-  return projectId ? [...browser, { id: "walletconnect", name: "WalletConnect", icon: WALLETCONNECT_ICON, provider: () => walletConnect(projectId) }] : browser;
+/** Opens Reown's wallet picker and resolves once a wallet is connected on Sepolia; later sends go through it. */
+export async function connectOwnerWallet(): Promise<Hex> {
+  const kit = await reown();
+  if (kit.getIsConnectedState()) await kit.disconnect();
+  const eth = await new Promise<EIP1193Provider>((resolve, reject) => {
+    let done = false;
+    const finish = (f: () => void) => { if (!done) { done = true; f(); } };
+    kit.subscribeProviders((ps) => {
+      const p = ps.eip155 as EIP1193Provider | undefined;
+      if (p && kit.getAddress()) finish(() => { kit.close(); resolve(p); });
+    });
+    kit.subscribeState((st) => {
+      if (!st.open) setTimeout(() => finish(() => reject(new Error("No wallet connected"))), 1500);
+    });
+    kit.open({ view: "Connect" });
+  });
+  const [account] = (await eth.request({ method: "eth_requestAccounts" })) as Hex[];
+  await toSepolia(eth);
+  active = eth;
+  return account;
 }
 
 async function toSepolia(eth: EIP1193Provider) {
@@ -71,10 +74,10 @@ async function toSepolia(eth: EIP1193Provider) {
   });
 }
 
-/** Connects `wallet` (or the browser's only wallet) on Sepolia; later sends go through it. */
-export async function connectInjected(wallet?: WalletOption): Promise<Hex> {
-  const eth = wallet ? await wallet.provider() : legacy();
-  if (!eth) throw new Error("No browser wallet found. Install MetaMask or use WalletConnect.");
+/** Connects the browser's `window.ethereum` wallet on Sepolia; later sends go through it. */
+export async function connectInjected(): Promise<Hex> {
+  const eth = legacy();
+  if (!eth) throw new Error("No browser wallet found. Install MetaMask or open this page in a wallet browser.");
   const [account] = (await eth.request({ method: "eth_requestAccounts" })) as Hex[];
   await toSepolia(eth);
   active = eth;

@@ -1,5 +1,4 @@
 "use client";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -11,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { errorText, short } from "@/lib/format";
-import { canBatch, connectInjected, sendBatch, sendInjected, useWallets, type WalletOption } from "@/lib/injected";
+import { canBatch, connectOwnerWallet, sendBatch, sendInjected } from "@/lib/injected";
 import { href } from "@/lib/routes";
 import type { Hex, Inspect, Tx } from "@/lib/types";
 import { useZones } from "@/lib/zones";
@@ -25,7 +24,7 @@ type Step = { kind: "name" } | { kind: "review"; info: Inspect; wallet?: Hex };
  * registry if it has none, and the name is added after.
  */
 export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { address } = useAuth(), { refresh } = useZones(), router = useRouter(), wallets = useWallets();
+  const { address } = useAuth(), { refresh } = useZones(), router = useRouter();
   const [name, setName] = useState("");
   const [step, setStep] = useState<Step>({ kind: "name" });
   const [busy, setBusy] = useState<string | null>(null);
@@ -47,8 +46,8 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     router.push(href.zone(n));
   };
 
-  const connect = (info: Inspect, w?: WalletOption) => run("Connecting…", async () => {
-    const wallet = await connectInjected(w);
+  const connect = (info: Inspect) => run("Connecting…", async () => {
+    const wallet = await connectOwnerWallet();
     if (wallet.toLowerCase() !== info.owner.toLowerCase()) throw new Error(`That wallet is ${short(wallet)}, but ${info.name} is owned by ${short(info.owner)}`);
     await inspect(wallet);
   });
@@ -104,14 +103,8 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 <Button disabled={!!busy || info.imported} onClick={() => run("Adding…", () => add(info.name))}>{busy ?? "Add name"}</Button>
               ) : review?.wallet && info.owned ? (
                 <Button disabled={!!busy || !info.can_delegate} onClick={() => delegate(info, review.wallet!)}>{busy ?? (info.subregistry ? "Grant roles and add" : "Set up and add")}</Button>
-              ) : busy || wallets.length < 2 ? (
-                <Button disabled={!!busy} onClick={() => connect(info, wallets[0])}>{busy ?? "Connect owner wallet"}</Button>
               ) : (
-                wallets.map((w) => (
-                  <Button key={w.id} onClick={() => connect(info, w)}>
-                    {w.icon && <Image src={w.icon} alt="" width={16} height={16} unoptimized className="rounded-sm" />}{w.name}
-                  </Button>
-                ))
+                <Button disabled={!!busy} onClick={() => connect(info)}>{busy ?? "Connect owner wallet"}</Button>
               )}
             </DialogFooter>
           </div>
