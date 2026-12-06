@@ -20,7 +20,8 @@ export default function ZonePage() {
   }[section] ?? <S.Overview z={z} />;
   return (
     <div>
-      <PageHeader title={section === "overview" ? z.name : TITLES[section]} badges={<><Status ok>Active</Status><Verdict>{z.role === "owner" ? "Owner" : "Operator"}</Verdict></>} description={section === "overview" ? "Agents under this name, and what Agentflare allowed or blocked for them." : z.name} />
+      <PageHeader title={section === "overview" ? z.name : TITLES[section]} badges={<><Status ok>Active</Status><Verdict>{{ owner: "Owner", operator: "Operator", viewer: "Read-only" }[z.role] ?? z.role}</Verdict></>}
+        description={section !== "overview" ? z.name : z.readonly ? "Agentflare's shared name: every account's agents and what Agentflare allowed or blocked for them. You can manage only your own agents." : "Agents under this name, and what Agentflare allowed or blocked for them."} />
       {body}
     </div>
   );
