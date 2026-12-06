@@ -44,7 +44,7 @@ export function Login() {
       </header>
 
       <section className="p-2 md:p-3">
-        <div className="relative overflow-hidden rounded-2xl bg-[#ff5f1f] px-5 pt-24 pb-14 text-center md:px-6 md:pt-32 md:pb-20">
+        <div className="relative overflow-hidden rounded-2xl bg-[#ff5f1f] px-5 pt-24 pb-24 text-center md:px-6 md:pt-32 md:pb-36">
           <div className="pointer-events-none absolute inset-0 [background-size:7px_7px] opacity-60" style={{ backgroundImage: DOTS }} />
           <div className="pointer-events-none absolute inset-x-0 -bottom-40 mx-auto h-80 w-[70%] rounded-[50%] bg-[radial-gradient(closest-side,#fff7d6,#ffd27a_35%,rgba(255,150,60,.55)_65%,transparent)] blur-xl" />
           <div className="relative mx-auto max-w-4xl">
