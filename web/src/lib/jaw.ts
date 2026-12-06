@@ -1,5 +1,5 @@
 "use client";
-import { Account, ANY_TARGET, EMPTY_CALLDATA_FN_SEL, JAW, type WalletGrantPermissionsResponse } from "@jaw.id/core";
+import { Account, ANY_TARGET, EMPTY_CALLDATA_FN_SEL, JAW, type JawTheme, type WalletGrantPermissionsResponse } from "@jaw.id/core";
 import { createPublicClient, encodeFunctionData, http, parseAbi } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { createBundlerClient, createPaymasterClient } from "viem/account-abstraction";
@@ -41,13 +41,25 @@ export const configureJaw = (key: string, keys?: string) => { apiKey = key; keys
 const JAW_KEYS_MARK = "agentflare.jawKeys";
 const clearJawStorage = () => { for (const k of Object.keys(localStorage)) if (k.startsWith("jaw:") || k.startsWith("jawsdk")) localStorage.removeItem(k); };
 
+/** The keys popup in Agentflare's palette (globals.css), with the brand orange as its primary colour. */
+const KEYS_THEME: JawTheme = {
+  mode: "light",
+  borderRadius: "md",
+  colors: {
+    background: "#f2f2f2", foreground: "#313131", card: "#ffffff", cardForeground: "#313131", popover: "#ffffff", popoverForeground: "#313131",
+    primary: "#f6821f", primaryForeground: "#ffffff", secondary: "#f7f7f7", secondaryForeground: "#313131", muted: "#f7f7f7", mutedForeground: "#595959",
+    accent: "#fff4ea", accentForeground: "#c2570c", destructive: "#b20f03", destructiveForeground: "#ffffff", success: "#2d7d0b", successForeground: "#ffffff",
+    border: "#d9d9d9", input: "#b6b6b6", ring: "#fbad41", halo: "#f6821f", identiconTile: "#fff4ea",
+  },
+};
+
 /** The JAW passkey wallet (keys app popup), created once per page. */
 export function jaw(): Provider {
   if (!sdk) {
     // JAW caches the connected account per origin, not per keys app; drop it when the keys app changes.
     if ((localStorage.getItem(JAW_KEYS_MARK) ?? "") !== (keysUrl ?? "")) clearJawStorage();
     localStorage.setItem(JAW_KEYS_MARK, keysUrl ?? "");
-    const j = JAW.create({ apiKey, appName: "Agentflare", defaultChainId: 84532, preference: { showTestnets: true, ...(keysUrl && { keysUrl }) } });
+    const j = JAW.create({ apiKey, appName: "Agentflare", appLogoUrl: `${location.origin}/icon.png`, defaultChainId: 84532, theme: KEYS_THEME, preference: { showTestnets: true, ...(keysUrl && { keysUrl }) } });
     sdk = { provider: j.provider as unknown as Provider, disconnect: () => j.disconnect() };
   }
   return sdk.provider;
@@ -104,10 +116,10 @@ async function sessionKey(owner: string, confirm: () => Promise<void>, notify: (
     const funded = api<{ hash?: Hex }>("/api/jaw/topup", { body: {} }).then((f) => f.hash && sepoliaClient.waitForTransactionReceipt({ hash: f.hash }));
     funded.catch(() => {});
     await confirm();
-    notify("Approve in JAW…");
+    notify("Approve with your passkey…");
     await funded.catch(() => {});
     const account = await connect(SEPOLIA);
-    if (account.toLowerCase() !== owner.toLowerCase()) throw new Error(`JAW is on ${account}, but you signed in as ${owner}`);
+    if (account.toLowerCase() !== owner.toLowerCase()) throw new Error(`Your passkey wallet is on ${account}, but you signed in as ${owner}`);
     let res: WalletGrantPermissionsResponse | null = null;
     for (let n = 1; !res; n++) {
       try {
@@ -115,7 +127,7 @@ async function sessionKey(owner: string, confirm: () => Promise<void>, notify: (
       } catch (e) {
         const err = e as { code?: number; message?: string };
         if (n >= 3 || err.code === 4001 || /reject|denied|cancel/i.test(err.message ?? "")) throw e;
-        notify(`JAW's network did not confirm the approval. Please approve once more (${n + 1} of 3).`);
+        notify(`The wallet network did not confirm the approval. Please approve once more (${n + 1} of 3).`);
         await new Promise((r) => setTimeout(r, 1500));
       }
     }
@@ -140,7 +152,7 @@ export async function sendViaSession(owner: string, txs: Tx[], confirm: () => Pr
       },
     },
   });
-  notify("Sending from your JAW account…");
+  notify("Sending from your passkey account…");
   const hash = await bundler.sendUserOperation({ account: smartAccount, calls: [{ to: scope.manager, data }] });
   const r = await bundler.waitForUserOperationReceipt({ hash, timeout: 180_000 });
   if (!r.success) throw new Error(`Transaction reverted: ${r.receipt.transactionHash}`);
@@ -156,8 +168,8 @@ export async function sendWithPasskey(owner: string, txs: Tx[], notify: (m: stri
   const funded = await api<{ hash?: Hex }>("/api/jaw/topup", { body: {} }).catch(() => null);
   if (funded?.hash) await sepoliaClient.waitForTransactionReceipt({ hash: funded.hash });
   const account = await connect(SEPOLIA);
-  if (account.toLowerCase() !== owner.toLowerCase()) throw new Error(`JAW is on ${account}, but you signed in as ${owner}`);
-  notify(txs.length > 1 ? `Approve ${txs.length} calls as one transaction in JAW…` : "Approve in JAW…");
+  if (account.toLowerCase() !== owner.toLowerCase()) throw new Error(`Your passkey wallet is on ${account}, but you signed in as ${owner}`);
+  notify(txs.length > 1 ? `Approve ${txs.length} calls as one transaction with your passkey…` : "Approve with your passkey…");
   return sendCallsAndWait(SEPOLIA, account, txs.map((t) => ({ to: t.to, data: t.data })), PASSKEY_BATCH_CALL_GAS, () => notify("Confirming on Sepolia…"));
 }
 
@@ -203,7 +215,7 @@ export async function sendCallsAndWait(chainId: string, from: Hex, calls: { to: 
     const s = (await jaw().request({ method: "wallet_getCallsStatus", params: [id] })) as { status: number | string; receipts?: { transactionHash: Hex; status: string }[] };
     const r = s.receipts?.[0];
     if (r) { if (r.status !== "0x1" && r.status !== "success") throw new Error(`Transaction reverted: ${r.transactionHash}`); return r.transactionHash; }
-    if (s.status === 400 || s.status === 500 || s.status === "failure") throw new Error("JAW could not send the transaction");
+    if (s.status === 400 || s.status === 500 || s.status === "failure") throw new Error("The wallet could not send the transaction");
     await new Promise((res) => setTimeout(res, 2000));
   }
   throw new Error("Timed out waiting for the transaction");
