@@ -3,7 +3,9 @@ import { hasRootRoles, OPERATOR_ROLES, subregistryOf } from "../ens/delegate";
 import { contract, findOwner, universalResolver } from "../ens/index";
 import { nameToEmailLocal } from "../ens/names";
 import { type Env, getAgent, now } from "../env";
+import { parsePermission } from "../app-keys";
 import { client, gate } from "../gate";
+import { appSpend } from "../wallet";
 
 export const parentOf = (name: string) => name.split(".").slice(1).join(".");
 export const REVOKED_SCOPES_KEY = "agentflare-scopes-revoked";
@@ -50,7 +52,7 @@ export async function zoneView(env: Env, addr: string, zone: { name: string; add
     env.DB.prepare(`SELECT (ts / 3600) * 3600 h, SUM(verdict = 'ok') ok, SUM(verdict = 'refused') refused FROM logs WHERE agent_name IN (${owned}) AND ts > ?3 GROUP BY h ORDER BY h`).bind(addr, like, since).all<any>(),
     env.DB.prepare(`SELECT kind, COALESCE(tool, '') tool, SUM(verdict = 'ok') ok, SUM(verdict = 'refused') refused FROM logs WHERE agent_name IN (${owned}) AND ts > ?3 GROUP BY kind, tool ORDER BY ok + refused DESC`).bind(addr, like, since).all<any>(),
     env.DB.prepare(`SELECT id, agent_name, direction, from_addr, from_name, to_addr, subject, otp_code, read_at, received_at FROM messages WHERE agent_name IN (${mine}) ORDER BY received_at DESC LIMIT 50`).bind(addr, like).all<any>(),
-    env.DB.prepare(`SELECT connection_name, agent_name, app, confirmed, created_at FROM connections WHERE agent_name IN (${owned}) ORDER BY created_at DESC`).bind(addr, like).all<any>(),
+    env.DB.prepare(`SELECT connection_name, agent_name, app, confirmed, created_at, permission FROM connections WHERE agent_name IN (${owned}) ORDER BY created_at DESC`).bind(addr, like).all<any>(),
     findOwner(pc, zone.name, env.UNIVERSAL_RESOLVER),
   ]);
   const agents = await Promise.all(ags.results.map(async (x) => {
@@ -59,11 +61,12 @@ export async function zoneView(env: Env, addr: string, zone: { name: string; add
     return { name: a.name, mine: a.owner_address.toLowerCase() === addr, live: v.ok, connections: c?.n ?? 0, unread: c?.u ?? 0, email: `${nameToEmailLocal(a.name)}@${env.MAIL_DOMAIN}`, mcp_url: `https://${a.hostname}/mcp`, hostname: a.hostname, resolver: a.resolver_address };
   }));
   const live = new Map(agents.map((a) => [a.name, a.live])), ours = new Set(agents.filter((a) => a.mine).map((a) => a.name));
-  const connections = await Promise.all(conns.results.map(async (c) => {
+  const connections = await Promise.all(conns.results.map(async ({ permission, ...c }) => {
     const m = ours.has(c.agent_name);
-    if (!live.get(c.agent_name)) return { ...c, mine: m, scopes: [], status: "agent_revoked" };
+    const spend = permission ? await appSpend(env, c.connection_name, parsePermission(permission)).catch(() => null) : null;
+    if (!live.get(c.agent_name)) return { ...c, mine: m, spend, scopes: [], status: "agent_revoked" };
     const v = await gate(env, (await getAgent(env, c.agent_name))!, c.connection_name);
-    return { ...c, mine: m, scopes: v.ok ? v.scopes : [], status: v.ok ? "active" : v.error };
+    return { ...c, mine: m, spend, scopes: v.ok ? v.scopes : [], status: v.ok ? "active" : v.error };
   }));
   let subregistry: string | null = null, expiry = 0;
   if (zone.name.split(".").length === 2) {

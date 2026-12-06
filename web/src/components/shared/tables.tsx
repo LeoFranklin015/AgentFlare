@@ -97,7 +97,7 @@ export function AppsTable({ connections, showAgent, onChange }: { connections: C
               </TableCell>
               {showAgent ? <TableCell>{c.agent_name ? label(c.agent_name) : "—"}</TableCell> : null}
               <TableCell className="max-w-64"><div className="flex flex-wrap gap-1">{c.scopes.length ? c.scopes.map((s) => <code key={s} className="rounded bg-muted px-1.5 py-0.5 text-xs">{s}</code>) : <span className="text-muted-foreground">none</span>}</div></TableCell>
-              <TableCell>{c.spend ? <SpendCaps spend={c.spend} /> : <span className="text-muted-foreground">Agent allowance</span>}</TableCell>
+              <TableCell>{c.spend ? <SpendCaps spend={c.spend} /> : <span className="text-[13px] text-muted-foreground">{c.scopes.includes("wallet:spend") ? "Agent's daily allowance" : "No spending"}</span>}</TableCell>
               <TableCell><Verdict ok={active}>{STATUS[c.status] ?? c.status}</Verdict></TableCell>
               <TableCell title={fullTime(c.created_at)}>{ago(c.created_at)}</TableCell>
               <TableCell className="text-right">
