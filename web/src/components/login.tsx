@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowRight, Bot, Check, Fingerprint, KeyRound, Mail, Plug, ShieldCheck, Wallet, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Check, FileCode2, Fingerprint, Globe, KeyRound, Loader2, Mail, Plug, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -76,7 +76,7 @@ export function Login() {
       <section id="trace" className="relative mx-auto max-w-[1320px] border-x border-dashed border-white/10 px-5 py-20 md:px-10">
         <h2 className="text-center text-4xl font-medium tracking-tight md:text-5xl">Every call checks the name first.</h2>
         <p className="mx-auto mt-4 max-w-2xl text-center text-white/65">Apps hold a scoped token, never the agent. Before any tool runs, the Agentflare edge reads the agent&apos;s ENS records, so a change on-chain applies to the very next call.</p>
-        <Trace />
+        <Flow />
       </section>
 
       <section id="name" className="relative mx-auto max-w-[1320px] border-x border-t border-dashed border-white/10 px-5 pt-20 md:px-10">
@@ -171,96 +171,114 @@ function Brands() {
   );
 }
 
-const CHECKS: { label: string; target: (app: string) => string; src: string; ok: string; at: number; w: number; ms: string }[] = [
-  { label: "Resolve name", target: () => AGENT, src: "ENS", ok: "status: active", at: 0, w: 22, ms: "12ms" },
-  { label: "App lease", target: (app) => `${app}.research…`, src: "ENS", ok: "29 days left", at: 22, w: 10, ms: "4ms" },
-  { label: "Scope record", target: () => "wallet:spend", src: "ENS", ok: "allowed", at: 32, w: 8, ms: "3ms" },
-  { label: "Spend cap", target: () => "JAW permission", src: "Sepolia", ok: "0.99 of 5 USDC", at: 40, w: 16, ms: "9ms" },
-  { label: "Run tool", target: () => "wallet_send 0.99 USDC", src: "MCP", ok: "confirmed 0x5f3c…", at: 56, w: 44, ms: "1.4s" },
+const AIS = [...AI_APPS.slice(0, 2), { src: "googlegemini", label: "Gemini", sub: "gemini" }, AI_APPS[2], { src: "cursor", label: "Cursor", sub: "cursor" }, { src: "perplexity", label: "Perplexity", sub: "perplexity" }];
+const DESTS: { label: string; src?: string; icon?: LucideIcon; steps: [string, string, string] }[] = [
+  { label: "Its inbox", icon: Mail, steps: ["scope inbox:read", "Reading the one-time code", "Code 482913"] },
+  { label: "Shopify", src: "shopify", steps: ["lease active · 29 days", "Checking out as research@agents…", "Order #1042 placed"] },
+  { label: "USDC", src: "circle", steps: ["cap 4.99 of 5 USDC", "Paying 4.99 USDC", "Paid · 0x5f3c…"] },
+  { label: "Any website", icon: Globe, steps: ["scope identity", "Signing up with its own email", "Account created"] },
+  { label: "Ethereum", src: "ethereum", steps: ["cap 0.002 of 0.01 ETH", "Sending 0.002 ETH", "Confirmed on Sepolia"] },
+  { label: "Contracts", icon: FileCode2, steps: ["allowed call deposit()", "Calling deposit(5 USDC)", "Confirmed on Sepolia"] },
 ];
-const CYCLE = 18;
 
-/**
- * A request trace on loop: a call passes every check, the owner pauses the agent on-chain, the next call is
- * refused at the first check, then the owner resumes it.
- */
-function Trace() {
-  const tick = useTick(650);
-  const t = tick % CYCLE;
-  const app = AI_APPS[Math.floor(tick / CYCLE) % AI_APPS.length];
-  const paused = t >= 9 && t < 16;
-  const refused = t >= 11;
-  const shown = refused ? (t >= 12 ? 1 : 0) : Math.min(t, CHECKS.length);
-  const done = refused ? t >= 13 : t >= 6;
-  const ownerTx = t >= 9 && t < 11 ? "paused" : t >= 16 ? "active" : null;
+type Pt = { x: number; y: number };
+type Layout = { w: number; h: number; tile: number; card: { x: number; y: number; w: number }; src: (i: number) => Pt; dst: (i: number) => Pt; inPath: (i: number) => string; outPath: (i: number) => string };
+const spread = (i: number, n: number, from: number, to: number) => from + (i * (to - from)) / (n - 1);
+
+// Desktop: apps left, Agentflare centre, destinations right.
+const ROW: Layout = (() => {
+  const w = 1200, h = 470, cy = h / 2, x0 = 430, x1 = 770;
+  const src = (i: number) => ({ x: 104, y: spread(i, AIS.length, 45, h - 45) });
+  const dst = (i: number) => ({ x: 1096, y: spread(i, DESTS.length, 45, h - 45) });
+  return {
+    w, h, tile: 56, card: { x: x0, y: cy, w: x1 - x0 }, src, dst,
+    inPath: (i) => { const p = src(i); return `M ${p.x + 28} ${p.y} C 300 ${p.y}, 290 ${cy}, ${x0} ${cy}`; },
+    outPath: (i) => { const p = dst(i); return `M ${x1} ${cy} C 910 ${cy}, 900 ${p.y}, ${p.x - 28} ${p.y}`; },
+  };
+})();
+
+// Mobile: apps on top, Agentflare centre, destinations below.
+const COLUMN: Layout = (() => {
+  const w = 360, h = 500, cx = w / 2, y0 = 200, y1 = 300;
+  const src = (i: number) => ({ x: spread(i, AIS.length, 30, w - 30), y: 30 });
+  const dst = (i: number) => ({ x: spread(i, DESTS.length, 30, w - 30), y: h - 30 });
+  return {
+    w, h, tile: 42, card: { x: 20, y: (y0 + y1) / 2, w: w - 40 }, src, dst,
+    inPath: (i) => { const p = src(i); return `M ${p.x} ${p.y + 21} C ${p.x} 130, ${cx} 110, ${cx} ${y0}`; },
+    outPath: (i) => { const p = dst(i); return `M ${cx} ${y1} C ${cx} 390, ${p.x} 370, ${p.x} ${p.y - 21}`; },
+  };
+})();
+
+/** AI apps reach what the agent can use, always through Agentflare in the middle. */
+function Flow() {
+  const tick = useTick(1000);
+  const step = tick % 5;
+  const pair = Math.floor(tick / 5);
+  const a = pair % AIS.length;
+  const d = (pair + Math.floor(pair / AIS.length)) % DESTS.length;
+  const status = [`Request from ${AIS[a].label}`, `Resolving ${AGENT}`, ...DESTS[d].steps][step];
+  const props = { step, pair, a, d, status, tick };
   return (
-    <div className="mt-14 grid gap-4 lg:grid-cols-[320px_1fr]">
-      <TracePanel title={`ENS records · ${AGENT}`}>
-        <Record k="status" v={paused ? "paused" : "active"} hot={ownerTx !== null} bad={paused} />
-        <Record k={`lease.${app.sub}`} v="29d" />
-        <Record k={`scopes.${app.sub}`} v="inbox wallet:spend" />
-        <Record k="cap.usdc" v="5 / day" />
-        <div className={cn("mt-4 border border-dashed px-3 py-2.5 font-mono text-[11px] leading-relaxed transition-all duration-500", ownerTx ? "border-[#ff6a2b] bg-[#ff5f1f]/10 text-[#ffb08a]" : "border-white/10 text-white/35")}>
-          <span className="flex items-center gap-1.5"><Fingerprint className="size-3.5" />owner passkey</span>
-          {ownerTx ? `setText("status", "${ownerTx}") · mined` : "no pending changes"}
-        </div>
-      </TracePanel>
-
-      <TracePanel title="Live trace" accent>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
-          <span className="rounded bg-white/10 px-1.5 py-0.5 text-white/80">POST /mcp</span>
-          <span className="text-white/70">tools/call</span>
-          <span className="flex items-center gap-1.5 text-white"><Brand src={app.src} size={13} />{app.sub}.research.agentflare.eth</span>
-          <span className="ml-auto text-white/35">{refused ? "call #2" : "call #1"}</span>
-        </div>
-        <div className="mt-4 divide-y divide-dashed divide-white/10 border-y border-dashed border-white/10">
-          {CHECKS.map((c, k) => {
-            const visible = k < shown;
-            const failed = refused && k === 0 && visible;
-            const skipped = refused && k > 0 && done;
-            return (
-              <div key={c.label} className={cn("grid grid-cols-[18px_1fr_auto] items-center gap-3 py-2.5 font-mono text-[12px] transition-opacity duration-300 md:grid-cols-[18px_150px_1fr_220px]", visible || skipped ? "opacity-100" : "opacity-25")}>
-                <span className={cn("grid size-4 place-items-center rounded-full", failed ? "bg-[#ff4d4d] text-black" : visible ? "bg-[#3ddc84] text-black" : "border border-white/25")}>
-                  {failed ? <X className="size-2.5" strokeWidth={3} /> : visible && <Check className="size-2.5" strokeWidth={3} />}
-                </span>
-                <span className="text-white/85">{c.label}<span className="ml-2 rounded bg-white/[.07] px-1 text-[10px] text-white/45">{c.src}</span></span>
-                <span className="relative hidden h-2 md:block">
-                  <span className="absolute inset-y-0 rounded-sm bg-white/[.06]" style={{ left: `${c.at}%`, width: `${c.w}%` }} />
-                  {visible && <span className={cn("absolute inset-y-0 animate-[grow_.5s_ease-out] rounded-sm", failed ? "bg-[#ff4d4d]" : "bg-[#ff6a2b]")} style={{ left: `${c.at}%`, width: `${c.w}%` }} />}
-                </span>
-                <span className={cn("truncate text-right", failed ? "text-[#ff7b7b]" : skipped ? "text-white/30" : "text-white/55")}>
-                  {failed ? "status: paused" : skipped ? "skipped" : visible ? `${c.ok} · ${c.ms}` : c.target(app.sub)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        <div className={cn("mt-4 flex items-center gap-2 font-mono text-[13px] transition-all duration-300", done ? "opacity-100" : "opacity-0")}>
-          {refused
-            ? <><span className="rounded bg-[#ff4d4d]/15 px-1.5 py-0.5 text-[#ff7b7b]">403</span><span className="text-white/80">refused · the owner paused this agent</span></>
-            : <><span className="rounded bg-[#3ddc84]/15 px-1.5 py-0.5 text-[#3ddc84]">200</span><span className="text-white/80">paid 0.99 USDC from the app&apos;s session key</span></>}
-        </div>
-      </TracePanel>
+    <div className="mt-12">
+      <div className="hidden md:block"><FlowDiagram layout={ROW} labels {...props} /></div>
+      <div className="mx-auto max-w-[400px] md:hidden"><FlowDiagram layout={COLUMN} {...props} /></div>
     </div>
   );
 }
 
-function TracePanel({ title, accent, children }: { title: string; accent?: boolean; children: React.ReactNode }) {
+function FlowDiagram({ layout: l, labels, step, pair, a, d, status, tick }: { layout: Layout; labels?: boolean; step: number; pair: number; a: number; d: number; status: string; tick: number }) {
+  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+  const dotted = { fill: "none", stroke: "rgba(255,255,255,.16)", strokeWidth: 1.5, strokeDasharray: "2 6", strokeLinecap: "round" as const };
+  const lit = { fill: "none", stroke: "#ff6a2b", strokeWidth: 2.2, strokeDasharray: "1", pathLength: 1, className: "animate-[draw_.8s_ease-out_both] drop-shadow-[0_0_6px_#ff6a2b]" };
   return (
-    <div className={cn("relative border border-dashed p-5", accent ? "border-[#ff6a2b]/70 bg-[#161210]" : "border-white/15 bg-[#141414]")}>
-      <span className="absolute -top-px -left-px size-2.5 border-t-2 border-l-2 border-[#ff6a2b]" />
-      <span className="absolute -right-px -bottom-px size-2.5 border-r-2 border-b-2 border-[#ff6a2b]" />
-      <b className={cn("block truncate font-mono text-[11px] font-normal tracking-[0.12em] uppercase", accent ? "text-[#ff7a3d]" : "text-white/55")}>{title}</b>
-      <div className="mt-4">{children}</div>
+    <div className="relative mx-auto max-w-[1200px]" style={{ aspectRatio: `${l.w} / ${l.h}` }}>
+      <svg viewBox={`0 0 ${l.w} ${l.h}`} className="absolute inset-0 size-full" aria-hidden>
+        {AIS.map((_, i) => <path key={`l${i}`} d={l.inPath(i)} {...dotted} />)}
+        {DESTS.map((_, i) => <path key={`r${i}`} d={l.outPath(i)} {...dotted} />)}
+        <path key={`la${pair}`} d={l.inPath(a)} {...lit} />
+        {step >= 3 && <path key={`ra${pair}`} d={l.outPath(d)} {...lit} />}
+      </svg>
+
+      {AIS.map((app, i) => (
+        <Node key={app.src} at={l.src(i)} layout={l} active={i === a} label={labels ? app.label : undefined} side="left">
+          <Brand src={app.src} size={l.tile > 50 ? 22 : 18} />
+        </Node>
+      ))}
+      {DESTS.map((t, i) => (
+        <Node key={t.label} at={l.dst(i)} layout={l} active={i === d && step >= 3} label={labels ? t.label : undefined} side="right">
+          {t.src ? <Brand src={t.src} size={l.tile > 50 ? 22 : 18} /> : t.icon && <t.icon className="size-5 text-white" />}
+        </Node>
+      ))}
+
+      <div className="absolute -translate-y-1/2" style={{ left: pct(l.card.x, l.w), top: pct(l.card.y, l.h), width: pct(l.card.w, l.w) }}>
+        <div className="rounded-2xl bg-gradient-to-b from-[#ff6a2b] to-[#ff6a2b]/20 p-px shadow-[0_0_60px_-10px_rgba(255,95,31,.55)]">
+          <div className="rounded-2xl bg-[#161210] p-4">
+            <div className="flex items-center gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#ff5f1f]/15 ring-1 ring-[#ff6a2b]/40"><Image src="/logo-mark.png" alt="" aria-hidden width={30} height={16} /></span>
+              <span className="min-w-0">
+                <span className="block text-xs text-white/50">Agentflare agent</span>
+                <span className="block truncate font-mono text-[15px] text-white">{AGENT}</span>
+              </span>
+            </div>
+            <div className={cn("mt-3 flex items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-[12px] transition-colors duration-300", step === 4 ? "border-[#3ddc84]/40 bg-[#3ddc84]/10 text-[#7dffb0]" : "border-white/10 bg-white/[.04] text-white/80")}>
+              {step === 4 ? <Check className="size-3.5 shrink-0" strokeWidth={3} /> : <Loader2 className="size-3.5 shrink-0 animate-spin text-[#ff7a3d]" />}
+              <span key={tick} className="truncate animate-in fade-in slide-in-from-bottom-1 duration-300">{status}</span>
+            </div>
+          </div>
+        </div>
+        {labels && <p className="mt-3 text-center font-mono text-[11px] text-white/40">ENS records checked on every call</p>}
+      </div>
     </div>
   );
 }
 
-function Record({ k, v, hot, bad }: { k: string; v: string; hot?: boolean; bad?: boolean }) {
+function Node({ at, layout: l, active, label, side, children }: { at: Pt; layout: Layout; active: boolean; label?: string; side: "left" | "right"; children: React.ReactNode }) {
   return (
-    <div className={cn("flex items-center justify-between gap-3 border-b border-dashed border-white/10 py-2 font-mono text-[12px] transition-colors duration-500", hot && "bg-[#ff5f1f]/10")}>
-      <span className="text-white/45">{k}</span>
-      <span className={cn("truncate transition-colors duration-500", bad ? "text-[#ff7b7b]" : "text-white/85")}>{v}</span>
+    <div className="absolute size-0" style={{ left: `${(at.x / l.w) * 100}%`, top: `${(at.y / l.h) * 100}%` }}>
+      <span className={cn("absolute top-1/2 left-1/2 grid -translate-1/2 place-items-center rounded-2xl border bg-[#1a1a1a] transition-all duration-300", active ? "border-[#ff6a2b] shadow-[0_0_0_4px_rgba(255,95,31,.18),0_0_24px_rgba(255,95,31,.35)]" : "border-white/10")} style={{ width: l.tile, height: l.tile }}>{children}</span>
+      {label && (
+        <span className={cn("absolute top-1/2 -translate-y-1/2 text-sm whitespace-nowrap transition-colors duration-300", side === "left" ? "right-11 text-right" : "left-11", active ? "text-white" : "text-white/50")}>{label}</span>
+      )}
     </div>
   );
 }
