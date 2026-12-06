@@ -19,7 +19,8 @@ Agentflare sits in front of an AI agent the way Cloudflare sits in front of a do
 4. **Revoke one app** by clearing that connection's `agentflare-scopes` record. Its next call gets `app_revoked`; other apps keep working.
 5. **Revoke the whole agent** by removing the agent key's role on the `agent-status` record (owner, or a guardian). Every app gets `agent_revoked` and inbound mail is rejected with SMTP 550.
 6. **Give it a wallet (JAW).** The owner signs in to a [JAW](https://jaw.id) passkey smart account and grants the agent key (the key listed in ENS) a capped native-ETH allowance on JAW's Permissions Manager. Payments run on Base Sepolia, where JAW's bundler is reliable; JAW's Sepolia bundler rejected userOps with `AA26` during the build (the same account worked through Pimlico's public bundler). Identity, consent and the kill switch stay in ENS on Sepolia, and the edge checks them before every payment. `wallet_send` pays an address or ENS name from the owner's account; the allowance, period and expiry are enforced on-chain, and the edge refuses every payment when the agent is off, its lease lapsed, or the app lacks `wallet:spend` in ENS. The owner can revoke the JAW permission at any time. The JAW account can be published in the agent's `agentflare-wallet` record.
-7. **Let it lapse.** If the owner stops renewing the lease, the name expires, stops resolving, and the edge refuses it with no server action.
+7. **Let it shop.** Give the model a store or product link and ask it to buy. `shop_buy` opens the store in Cloudflare Browser Rendering, checks out as the agent with its own email, reads the crypto payment address on the checkout, quotes the total in ETH, checks it fits today's cap before placing the order, then pays through `wallet_send`. It returns the order, the transaction and where the receipt arrives. It needs `wallet:spend` and works with Shopify stores, including password-protected ones.
+8. **Let it lapse.** If the owner stops renewing the lease, the name expires, stops resolving, and the edge refuses it with no server action.
 
 ## Architecture
 
@@ -94,7 +95,7 @@ FACTORY=0xDa70306C98E97eCe36F997a21368e53298572991 RESOLVER_IMPL=0x115eb53F0c606
 
 | Server | Tools |
 |---|---|
-| Agent (`/mcp` on the agent host) | `identity_whoami`, `identity_verify`, `inbox_list`, `inbox_read`, `inbox_wait_for_otp`, `inbox_send`, `wallet_status`, `wallet_send` |
+| Agent (`/mcp` on the agent host) | `identity_whoami`, `identity_verify`, `inbox_list`, `inbox_read`, `inbox_wait_for_otp`, `inbox_send`, `wallet_status`, `wallet_send`, `wallet_call`, `shop_buy` |
 | Demo shop (`shop.leofranklin.me/mcp`) | `shop_catalog`, `shop_signup`, `shop_verify`, `shop_order` |
 
 Scopes: `identity:read`, `inbox:read`, `inbox:send`, `wallet:read`, `wallet:spend`.
