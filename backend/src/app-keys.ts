@@ -52,7 +52,7 @@ export function appGrant(account: Address, spender: Address, allowance: bigint, 
   const approve = encodeFunctionData({
     abi: SPEND_PERMISSIONS_MANAGER_ABI, functionName: "approve",
     args: [{ ...permission, spends: permission.spends.map((s) => ({ ...s, unit: DAY_PERIOD })) }],
-  } as any);
+  });
   const calls: Call[] = [{ to: PERMISSIONS_MANAGER_ADDRESS as Address, data: approve }];
   if (gas > 0n) calls.push({ to: permission.spender, data: "0x", value: toHex(gas) });
   return { permission, calls };
