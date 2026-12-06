@@ -3,14 +3,14 @@ import Image from "next/image";
 import { DEMO_AGENT, DEMO_EMAIL, DEMO_WALLET, usePrefersReducedMotion, useTick } from "@/lib/landing";
 import { cn } from "@/lib/utils";
 
-const LOOP = 130; // ticks of 100ms
-const TYPE_TICKS = 1.5; // per character
-const RESOLVED_AT = 36;
-const FIRST_ROW_AT = 42;
+const LOOP = 110; // ticks of 100ms
+const TYPE_TICKS = 0.5; // per character
+const RESOLVED_AT = 14;
+const FIRST_ROW_AT = 20;
 const ROW_GAP = 12;
-const FADE_AT = 112;
-const CLEAR_AT = 118;
-const STILL = 105; // a moment with every record shown, used for reduced motion
+const FADE_AT = 92;
+const CLEAR_AT = 98;
+const STILL = 85; // a moment with every record shown, used for reduced motion
 const APPS = [{ src: "openai", label: "ChatGPT" }, { src: "claude", label: "Claude" }, { src: "grok", label: "Grok" }];
 
 type Row = { k: string; icon: LucideIcon | string; side?: "left" | "right" };
