@@ -77,7 +77,19 @@ Users can import an ENSv2 name they own and create agents under it, with the sam
 | Data records listing the account with its proof (ENSIP-24) | [`accountSetters`](backend/src/ens/accounts.ts#L14) |
 | Verify proofs live with ERC-1271 or ecrecover | [`verifyAccounts`](backend/src/ens/accounts.ts#L32) |
 
-## 7. Tests: [`contracts/test/AgentflareRegistrar.t.sol`](contracts/test/AgentflareRegistrar.t.sol)
+## 7. ERC-8004 registry link (ENSIP-25, optional): [`backend/src/ens/erc8004.ts`](backend/src/ens/erc8004.ts)
+
+| What | Code |
+|---|---|
+| The ERC-8004 IdentityRegistry on Sepolia | [`IDENTITY_REGISTRY`](backend/src/ens/erc8004.ts#L5) |
+| ENSIP-25 record key, with the registry as an ERC-7930 address | [`interopAddress` / `registrationKey`](backend/src/ens/erc8004.ts#L14-L22) |
+| Register the agent, pointing to its registration file | [`registerCall`](backend/src/ens/erc8004.ts#L26) |
+| Read the minted agent ID, only if the owner registered this agent | [`registeredId`](backend/src/ens/erc8004.ts#L29) |
+| Owner actions: register, then write the ENSIP-25 record | [`erc8004_register` / `erc8004_link`](backend/src/routes/agents.ts#L191-L204) |
+| Registration file served at `/.well-known/agent-registration.json`, built from the ENS records | [`agentRegistration`](backend/src/mcp.ts#L31) |
+| "Register on ERC-8004" in the console | [`Erc8004Card`](web/src/components/agent/overview.tsx#L265) |
+
+## 8. Tests: [`contracts/test/AgentflareRegistrar.t.sol`](contracts/test/AgentflareRegistrar.t.sol)
 
 Foundry tests run against a fork of live Sepolia ENSv2:
 

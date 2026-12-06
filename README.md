@@ -25,6 +25,7 @@ Every agent is an ENS name, like `shopper.agentflare.eth`. That one name gives i
 | **Inbox** | An email address for sign-ups, receipts and one-time codes | Cloudflare Email Routing → edge Worker |
 | **App logins** | ChatGPT, Claude and Grok connect with just a URL (OAuth 2.1 + MCP). Each approved app becomes a subname, like `grok.shopper.agentflare.eth`, holding that app's scopes | ENS subnames + roles |
 | **Wallet** | Pays from the owner's JAW passkey smart account. Each app gets its own session key with daily ETH/USDC caps | Enforced on-chain |
+| **Discovery** | Optional ERC-8004 registration, linked back to the ENS name with an ENSIP-25 record, so other agents can find and verify it | ERC-8004 IdentityRegistry + ENS |
 | **Control** | Revoke any app, or pause the whole agent. When the name's lease ends, the agent goes dark on its own | ENS roles + lease |
 
 ## How it works
@@ -62,11 +63,12 @@ Permissions are ENS roles, not rows in our database, so anyone can check what an
 
 - **ENS (ENSv2, Sepolia):** each agent is an ENSv2 name with its own `PermissionedResolver`. `AgentflareRegistrar.sol` issues leased, soulbound names, and each agent gets its own registry, so app logins are real subnames. Roles are tightly scoped: the agent key may set only `agent-status`; guardians can switch an agent off, never on. Foundry fork tests cover every role.
 - **Edge (Cloudflare):** a Hono Worker serves every agent's MCP endpoint and gates each call with one multicall against ENS. Email Routing delivers mail to the same Worker, which gates it, extracts one-time codes and stores messages in D1.
+- **ERC-8004 (optional):** one click registers the agent in the ERC-8004 IdentityRegistry on Sepolia, pointing to the registration file served at `/.well-known/agent-registration.json`. An ENSIP-25 `agent-registration[<registry>][<id>]` record on the ENS name proves the entry belongs to it.
 - **Auth:** MCP + OAuth 2.1 with dynamic client registration.
 - **Wallets:** JAW passkey smart accounts with per-app session keys and on-chain daily caps.
 - **Console:** Next.js and shadcn/ui, with Reown AppKit and EIP-5792 to import a name in one batched transaction.
 
-**ENSIPs used:** ENSIP-1 (namehash), ENSIP-5 (text records), ENSIP-9 (address records), ENSIP-10 (wildcard resolution via the Universal Resolver), ENSIP-15 (normalization), ENSIP-24 (data records), ENSIP-28 draft (verified accounts with EIP-712 consent proofs). See [ENS.md](ENS.md) for the code behind each.
+**ENSIPs used:** ENSIP-1 (namehash), ENSIP-5 (text records), ENSIP-9 (address records), ENSIP-10 (wildcard resolution via the Universal Resolver), ENSIP-15 (normalization), ENSIP-24 (data records), ENSIP-25 (ERC-8004 agent registry link), ENSIP-28 draft (verified accounts with EIP-712 consent proofs). See [ENS.md](ENS.md) for the code behind each.
 
 ## Repo
 
