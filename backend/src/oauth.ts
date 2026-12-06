@@ -1,7 +1,7 @@
 import { getAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createSiweMessage, generateSiweNonce } from "viem/siwe";
-import { appGrant, newAppKey, openAppKey, parsePermission, parseSpend, sealedKeyOf, serializePermission, withSealedKey, type Call } from "./app-keys";
+import { appGrant, keyGas, newAppKey, openAppKey, parsePermission, parsePolicy, sealedKeyOf, serializePermission, withSealedKey, type Call } from "./app-keys";
 import { encodeConnectionRecords, findOwner } from "./ens/index";
 import { isValidLabel } from "./ens/names";
 import { SCOPES } from "./shared/index";
@@ -73,9 +73,10 @@ export async function consentApi(req: Request, env: Env, agent: AgentRow, step: 
     const consent: Call = { to: agent.resolver_address, data: encodeConnectionRecords(connection, p.scopes, c?.client_name ?? "app") };
     let calls = [consent], session: string | undefined, permission: string | null = null;
     if (b.spend && p.scopes.split(",").includes("wallet:spend")) {
-      let spend;
-      try { spend = parseSpend(b.spend); } catch (e: any) { return err("invalid_request", e.message); }
-      const key = await newAppKey(env, connection), grant = appGrant(p.address as Address, key.address, spend.allowance, spend.gas);
+      let policy;
+      try { policy = parsePolicy(b.spend); } catch (e: any) { return err("invalid_request", e.message); }
+      const gas = keyGas(await client(env).getGasPrice());
+      const key = await newAppKey(env, connection), grant = appGrant(p.address as Address, key.address, policy, gas);
       calls = [consent, ...grant.calls]; session = key.sealed; permission = serializePermission(grant.permission);
     }
     await env.DB.prepare("UPDATE oauth_pending SET verified = 1, connection_name = ?, permission = ? WHERE id = ?").bind(connection, permission, p.id).run();

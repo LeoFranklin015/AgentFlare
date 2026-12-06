@@ -1,53 +1,96 @@
 import { ANY_TARGET, EMPTY_CALLDATA_FN_SEL, PERMISSIONS_MANAGER_ADDRESS } from "@jaw.id/core";
-import { bytesToHex, encodeFunctionData, getAddress, hexToBytes, parseEther, toHex, type Address, type Hex } from "viem";
+import { bytesToHex, encodeFunctionData, formatUnits, getAddress, hexToBytes, isAddress, parseEther, parseUnits, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { SPEND_PERMISSIONS_MANAGER_ABI } from "../../node_modules/@jaw.id/core/dist/rpc/permissions.js";
 import { type Env, now } from "./env";
 
 /**
  * Per-app session keys. An app connected with `wallet:spend` gets its own key, which the owner's JAW account
- * authorizes on Sepolia with a daily native-ETH cap, in the same batch as the ENS consent. The key is sealed with
+ * authorizes on Sepolia with daily ETH and USDC caps, in the same batch as the ENS consent. The key is sealed with
  * a server secret and travels only inside that app's OAuth code and tokens: the database keeps the public
  * permission, never the key.
  */
 export const APP_KEY_CHAIN = 11155111;
 export const APP_KEY_DAYS = 30;
-const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+export const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+/** Circle's USDC on Sepolia. */
+export const USDC = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+export const TOKENS = { ETH: { address: NATIVE, decimals: 18 }, USDC: { address: USDC, decimals: 6 } } as const;
+export type TokenSymbol = keyof typeof TOKENS;
+const TRANSFER = toFunctionSelector("transfer(address,uint256)");
 const ZERO = "0x0000000000000000000000000000000000000000";
 const DAY_PERIOD = 2;
-const MAX_ALLOWANCE = parseEther("1"), MAX_GAS = parseEther("0.05");
+const MAX_CAP = { ETH: parseEther("1"), USDC: parseUnits("1000", 6) };
+const MAX_CUSTOM_CALLS = 8;
+/** Gas the app's key gets: enough for about 25 payments at the current gas price, within fixed bounds. */
+const KEY_GAS_PER_PAYMENT = 200_000n, KEY_GAS_PAYMENTS = 25n, MIN_KEY_GAS = parseEther("0.0001"), MAX_KEY_GAS = parseEther("0.005");
 
+export interface CallPermission { target: Address; selector: Hex; checker: Address }
 export interface AppPermission {
   account: Address; spender: Address; start: number; end: number; salt: bigint;
-  calls: { target: Address; selector: Hex; checker: Address }[];
+  calls: CallPermission[];
   spends: { token: Address; allowance: bigint; unit: "day"; multiplier: number }[];
 }
 export interface Call { to: Address; data: Hex; value?: Hex }
+export interface AppPolicy { caps: Partial<Record<TokenSymbol, bigint>>; calls: CallPermission[] }
 
 export const serializePermission = (p: AppPermission) => JSON.stringify(p, (_, v) => (typeof v === "bigint" ? v.toString() : v));
 export function parsePermission(s: string): AppPermission {
   const p = JSON.parse(s);
   return { ...p, salt: BigInt(p.salt), spends: p.spends.map((x: any) => ({ ...x, allowance: BigInt(x.allowance) })) };
 }
+export const tokenOf = (address: string): TokenSymbol | null =>
+  (Object.keys(TOKENS) as TokenSymbol[]).find((t) => TOKENS[t].address.toLowerCase() === address.toLowerCase()) ?? null;
 
-/** Reads the owner's chosen daily cap and gas top-up for the app's key. */
-export function parseSpend(input: any): { allowance: bigint; gas: bigint } {
-  let allowance: bigint, gas: bigint;
-  try { allowance = parseEther(String(input?.allowance_eth ?? "")); gas = parseEther(String(input?.gas_eth ?? "0") || "0"); }
-  catch { throw new Error("allowance_eth and gas_eth must be decimal ETH amounts"); }
-  if (allowance <= 0n || allowance > MAX_ALLOWANCE) throw new Error("the daily cap must be more than 0 and at most 1 ETH");
-  if (gas < 0n || gas > MAX_GAS) throw new Error("the gas top-up must be at most 0.05 ETH");
-  return { allowance, gas };
+/** The default calls for each capped token: plain ETH sends, and USDC `transfer`. */
+export const defaultCall = (t: TokenSymbol): CallPermission =>
+  t === "ETH" ? { target: ANY_TARGET as Address, selector: EMPTY_CALLDATA_FN_SEL as Hex, checker: ZERO } : { target: USDC, selector: TRANSFER, checker: ZERO };
+
+/**
+ * Reads the owner's choice from the consent page: daily caps (`eth`, `usdc`, decimal strings) and, optionally,
+ * the exact calls the key may make (`calls`: `{ target, signature }`, or `{ token }` for a default call).
+ * Without `calls`, each capped token gets its default call.
+ */
+export function parsePolicy(input: any): AppPolicy {
+  const caps: AppPolicy["caps"] = {};
+  for (const t of Object.keys(TOKENS) as TokenSymbol[]) {
+    const raw = String(input?.[t.toLowerCase()] ?? "").trim();
+    if (!raw || Number(raw) === 0) continue;
+    let v: bigint;
+    try { v = parseUnits(raw, TOKENS[t].decimals); } catch { throw new Error(`the ${t} cap must be a decimal amount`); }
+    if (v <= 0n || v > MAX_CAP[t]) throw new Error(`the ${t} cap must be more than 0 and at most ${formatUnits(MAX_CAP[t], TOKENS[t].decimals)} ${t} a day`);
+    caps[t] = v;
+  }
+  if (!Object.keys(caps).length) throw new Error("set a daily cap in ETH or USDC");
+  if (input?.calls === undefined) return { caps, calls: (Object.keys(caps) as TokenSymbol[]).map(defaultCall) };
+  if (!Array.isArray(input.calls) || !input.calls.length || input.calls.length > MAX_CUSTOM_CALLS) throw new Error(`allow between 1 and ${MAX_CUSTOM_CALLS} calls`);
+  const calls = input.calls.map((c: any): CallPermission => {
+    if (c?.token) {
+      if (!(c.token in TOKENS)) throw new Error(`unknown token ${c.token}`);
+      return defaultCall(c.token as TokenSymbol);
+    }
+    if (!isAddress(String(c?.target ?? ""))) throw new Error("each call needs a contract address");
+    const sig = String(c?.signature ?? "").replace(/\s+/g, "");
+    if (!/^[A-Za-z_$][\w$]*\([\w,\[\]()]*\)$/.test(sig)) throw new Error(`"${sig}" is not a function signature such as transfer(address,uint256)`);
+    return { target: getAddress(c.target), selector: toFunctionSelector(sig), checker: ZERO };
+  });
+  return { caps, calls };
 }
 
-/** The owner-account calls that authorize `spender` for up to `allowance` wei a day, plus its gas top-up. */
-export function appGrant(account: Address, spender: Address, allowance: bigint, gas: bigint) {
+/** Gas to send the app's key with its grant. */
+export const keyGas = (gasPrice: bigint) => {
+  const g = gasPrice * KEY_GAS_PER_PAYMENT * KEY_GAS_PAYMENTS;
+  return g < MIN_KEY_GAS ? MIN_KEY_GAS : g > MAX_KEY_GAS ? MAX_KEY_GAS : g;
+};
+
+/** The owner-account calls that authorize `spender` under `policy`, plus its gas top-up. */
+export function appGrant(account: Address, spender: Address, policy: AppPolicy, gas: bigint) {
   const start = now();
   const permission: AppPermission = {
     account: getAddress(account), spender: getAddress(spender), start, end: start + APP_KEY_DAYS * 86400,
     salt: BigInt(bytesToHex(crypto.getRandomValues(new Uint8Array(32)))),
-    calls: [{ target: ANY_TARGET as Address, selector: EMPTY_CALLDATA_FN_SEL as Hex, checker: ZERO }],
-    spends: [{ token: NATIVE, allowance, unit: "day", multiplier: 1 }],
+    calls: policy.calls,
+    spends: (Object.entries(policy.caps) as [TokenSymbol, bigint][]).map(([t, allowance]) => ({ token: TOKENS[t].address, allowance, unit: "day", multiplier: 1 })),
   };
   const approve = encodeFunctionData({
     abi: SPEND_PERMISSIONS_MANAGER_ABI, functionName: "approve",

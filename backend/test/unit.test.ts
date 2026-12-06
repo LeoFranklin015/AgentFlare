@@ -67,10 +67,11 @@ describe("ENSIP-28", () => {
 });
 
 describe("app session keys", async () => {
-  const { appGrant, newAppKey, openAppKey, parsePermission, parseSpend, sealedKeyOf, serializePermission, withSealedKey } = await import("../src/app-keys");
+  const { appGrant, keyGas, newAppKey, openAppKey, parsePermission, parsePolicy, sealedKeyOf, serializePermission, withSealedKey, USDC } = await import("../src/app-keys");
   const { SPEND_PERMISSIONS_MANAGER_ABI } = await import("../../node_modules/@jaw.id/core/dist/rpc/permissions.js");
   const env = { AGENT_KEY_ENC_KEY: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))) } as any;
   const owner = "0x1111111111111111111111111111111111111111", spender = privateKeyToAccount(generatePrivateKey()).address;
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 
   it("opens a sealed key only for its own connection", async () => {
     const k = await newAppKey(env, "chatgpt.research.agentflare.eth");
@@ -85,25 +86,40 @@ describe("app session keys", async () => {
     expect(sealedKeyOf(withSealedKey("abc", null))).toBeNull();
   });
 
-  it("validates the spend choice", () => {
-    expect(parseSpend({ allowance_eth: "0.001", gas_eth: "0.0002" })).toEqual({ allowance: 10n ** 15n, gas: 2n * 10n ** 14n });
-    expect(() => parseSpend({ allowance_eth: "0" })).toThrow();
-    expect(() => parseSpend({ allowance_eth: "2" })).toThrow();
-    expect(() => parseSpend({ allowance_eth: "abc" })).toThrow();
-    expect(() => parseSpend({ allowance_eth: "0.001", gas_eth: "1" })).toThrow();
+  it("reads ETH and USDC caps with a default call for each", () => {
+    const p = parsePolicy({ eth: "0.001", usdc: "5" });
+    expect(p.caps).toEqual({ ETH: 10n ** 15n, USDC: 5_000_000n });
+    expect(p.calls.map((c) => [c.target, c.selector])).toEqual([["0x3232323232323232323232323232323232323232", "0xe0e0e0e0"], [USDC, "0xa9059cbb"]]);
+    expect(parsePolicy({ eth: "0.001", usdc: "" }).calls).toHaveLength(1);
   });
 
-  it("grants a daily native cap to the app key and tops up its gas", () => {
-    const { permission, calls } = appGrant(owner, spender, 10n ** 15n, 10n ** 14n);
+  it("takes custom calls and refuses bad input", () => {
+    const p = parsePolicy({ usdc: "1", calls: [{ token: "USDC" }, { target: owner, signature: "deposit(uint256, address)" }] });
+    expect(p.calls[1]).toMatchObject({ target: owner, selector: "0x6e553f65" });
+    expect(() => parsePolicy({})).toThrow();
+    expect(() => parsePolicy({ eth: "2" })).toThrow();
+    expect(() => parsePolicy({ usdc: "abc" })).toThrow();
+    expect(() => parsePolicy({ eth: "0.1", calls: [] })).toThrow();
+    expect(() => parsePolicy({ eth: "0.1", calls: [{ target: "nope", signature: "f()" }] })).toThrow();
+    expect(() => parsePolicy({ eth: "0.1", calls: [{ target: owner, signature: "not a sig" }] })).toThrow();
+  });
+
+  it("sizes the key's gas from the gas price within bounds", () => {
+    expect(keyGas(0n)).toBe(10n ** 14n);
+    expect(keyGas(10n ** 12n)).toBe(5n * 10n ** 15n);
+    expect(keyGas(10n ** 8n)).toBe(10n ** 8n * 200_000n * 25n);
+  });
+
+  it("grants daily caps to the app key and tops up its gas", () => {
+    const { permission, calls } = appGrant(owner, spender, parsePolicy({ eth: "0.001", usdc: "5" }), 10n ** 14n);
     expect(calls).toHaveLength(2);
     const d = decodeFunctionData({ abi: SPEND_PERMISSIONS_MANAGER_ABI, data: calls[0].data }) as any;
     expect(d.functionName).toBe("approve");
-    expect(d.args[0].account).toBe(owner);
-    expect(d.args[0].spender).toBe(spender);
-    expect(d.args[0].spends[0]).toMatchObject({ allowance: 10n ** 15n, unit: 2, multiplier: 1 });
+    expect(d.args[0]).toMatchObject({ account: owner, spender });
+    expect(d.args[0].spends).toEqual([{ token: NATIVE, allowance: 10n ** 15n, unit: 2, multiplier: 1 }, { token: USDC, allowance: 5_000_000n, unit: 2, multiplier: 1 }]);
     expect(d.args[0].end - d.args[0].start).toBe(30 * 86400);
     expect(calls[1]).toEqual({ to: spender, data: "0x", value: "0x5af3107a4000" });
     expect(parsePermission(serializePermission(permission))).toEqual(permission);
-    expect(appGrant(owner, spender, 1n, 0n).calls).toHaveLength(1);
+    expect(appGrant(owner, spender, parsePolicy({ eth: "1" }), 0n).calls).toHaveLength(1);
   });
 });

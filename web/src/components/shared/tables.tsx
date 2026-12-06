@@ -68,8 +68,8 @@ export function AppsTable({ connections, showAgent, onChange }: { connections: C
               <TableCell className="max-w-64"><div className="flex flex-wrap gap-1">{c.scopes.length ? c.scopes.map((s) => <code key={s} className="rounded bg-muted px-1.5 py-0.5 text-xs">{s}</code>) : <span className="text-muted-foreground">none</span>}</div></TableCell>
               <TableCell className="whitespace-nowrap">{c.spend ? (
                 <div title={`Session key ${c.spend.session_key} on ${c.spend.chain}, until ${fullTime(c.spend.expires_at)}`}>
-                  <div className="text-sm">{c.spend.remaining_eth} of {c.spend.allowance_eth} ETH left today</div>
-                  <div className="font-mono text-xs text-muted-foreground">key {short(c.spend.session_key)} · gas {Number(c.spend.gas_balance_eth).toFixed(4)}</div>
+                  {c.spend.spends.map((s) => <div key={s.token} className="text-sm">{s.remaining} of {s.allowance} {s.token} left today</div>)}
+                  <div className="font-mono text-xs text-muted-foreground">key {short(c.spend.session_key)} · {c.spend.calls} allowed {c.spend.calls === 1 ? "call" : "calls"}</div>
                 </div>
               ) : <span className="text-muted-foreground">Agent allowance</span>}</TableCell>
               <TableCell><Verdict ok={active}>{c.status}</Verdict></TableCell>
