@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Bot, Globe, Home, Inbox, LayoutDashboard, LineChart, Mail, Plug, Plus, Search, Settings, ShieldAlert, Wallet } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronDown, Copy, Globe, LogOut, Home, Inbox, LayoutDashboard, LineChart, Mail, Plug, Plus, Search, Settings, ShieldAlert, Wallet } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -10,6 +10,7 @@ import { useZones } from "@/lib/zones";
 import { cn } from "@/lib/utils";
 import { ImportDialog } from "./import-dialog";
 import { Button } from "./ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Logo } from "./logo";
 
 const SECTIONS: [ZoneSection, string, typeof Home][] = [
@@ -110,6 +111,34 @@ function GoTo() {
   );
 }
 
+/** The signed-in owner: their JAW account, its network, copy and log out. */
+function AccountMenu({ address, onSignOut }: { address: string; onSignOut: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard.writeText(address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="flex h-8 items-center gap-2 rounded-md border px-2.5 text-sm hover:bg-muted">
+          <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
+          <span className="font-mono text-[13px]">{short(address)}</span>
+          <ChevronDown className="size-3.5 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel className="font-normal">
+          <span className="block text-xs text-muted-foreground">JAW account</span>
+          <span className="block break-all font-mono text-xs">{address}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuItem onSelect={(e) => { e.preventDefault(); copy(); }}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy address"}</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground"><Globe className="size-3.5" />Sepolia testnet · ENSv2</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onSignOut}><LogOut />Log out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** Signed-in frame in the Cloudflare dashboard layout: white top bar, white sidebar, grey page. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { address, signOut } = useAuth();
@@ -119,13 +148,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-card px-4">
         <Link href="/" className="mr-2 flex items-center gap-2 text-[17px] font-bold tracking-tight text-foreground hover:no-underline"><Logo />Agentflare</Link>
-        <Link href="/" className="rounded-[4px] px-2 py-1 text-sm text-foreground hover:bg-muted">{short(address)}&apos;s Account</Link>
         <div className="flex-1" />
         <GoTo />
         <Button size="sm" className="h-8 px-3" onClick={() => setImporting(true)}><Plus className="size-3.5" />Add</Button>
-        <span className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground">Sepolia · ENSv2</span>
-        <button onClick={signOut} className="rounded-[4px] px-2 py-1 text-sm hover:bg-muted">Log out</button>
-        <div className="grid size-[30px] place-items-center rounded-full bg-gradient-to-br from-brand to-brand-light text-xs font-bold text-white">{address.slice(2, 4).toUpperCase()}</div>
+        <AccountMenu address={address} onSignOut={signOut} />
       </header>
       <div className="grid min-h-[calc(100vh-3.5rem)] md:grid-cols-[248px_minmax(0,1fr)]">
         <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] overflow-y-auto border-r bg-sidebar px-2 py-3 md:block"><Sidebar /></aside>

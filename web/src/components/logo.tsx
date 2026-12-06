@@ -1,10 +1,8 @@
-/** Agentflare mark: an orange tile with a white gateway. */
-export function Logo({ size = 26 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <rect x="2" y="2" width="28" height="28" rx="6" className="fill-brand" />
-      <path d="M9 25V11h14v14" fill="none" stroke="#fff" strokeWidth="3" />
-      <path d="M6.5 9h19" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  );
+import Image from "next/image";
+
+/** Agentflare mark (the robot cloud), or the full logo with the wordmark when `full` is set. `size` is the height in px. */
+export function Logo({ size = 26, full = false }: { size?: number; full?: boolean }) {
+  return full
+    ? <Image src="/logo.png" alt="Agentflare" width={Math.round(size * 1.625)} height={size} priority />
+    : <Image src="/logo-mark.png" alt="" aria-hidden width={Math.round(size * 1.855)} height={size} priority />;
 }
