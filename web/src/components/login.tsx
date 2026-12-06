@@ -1,212 +1,285 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Fingerprint, Inbox, KeyRound, Mail, Power, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Check, Fingerprint, Inbox, KeyRound, Mail, Plug, ShieldCheck, Wallet, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-const GRID = "linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px)";
+const DOTS = "radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.2px)";
+const NAMES = ["research.agentflare.eth", "shopper.agentflare.eth", "support.agentflare.eth", "chatgpt.research.agentflare.eth"];
+const BRANDS: { src: string; label?: string; w?: number }[] = [
+  { src: "ens", label: "ENS" },
+  { src: "jaw", w: 74 },
+  { src: "openai", label: "ChatGPT" },
+  { src: "claude", label: "Claude" },
+  { src: "grok", label: "Grok" },
+  { src: "modelcontextprotocol", label: "MCP" },
+  { src: "ethereum", label: "Ethereum" },
+  { src: "resend", label: "Resend" },
+];
 
-/** Landing page for signed-out visitors: the pitch, a live agent session, the request path, and passkey sign-in. */
+/** Landing page for signed-out visitors: the pitch, a map of what an agent's ENS name holds, and passkey sign-in. */
 export function Login() {
   const { signIn, signingIn } = useAuth();
+  const cta = signingIn ? "Waiting for JAW…" : "Create your agent";
   return (
-    <div className="min-h-screen bg-[#0b0b0c] text-[#ededed]">
-      <header className="sticky top-0 z-20 border-b border-white/[.07] bg-[#0b0b0c]/80 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
-          <span className="flex items-center gap-2.5">
-            <Image src="/logo-mark.png" alt="" aria-hidden width={44} height={24} priority />
-            <b className="text-[16px] font-semibold tracking-tight">Agentflare</b>
-          </span>
-          <nav className="hidden items-center gap-7 text-sm text-white/60 md:flex">
-            <a href="#path" className="hover:text-white">How it works</a>
-            <a href="#control" className="hover:text-white">Owner control</a>
-            <a href="https://keys.jaw.id" target="_blank" rel="noreferrer" className="hover:text-white">JAW keys</a>
-          </nav>
-          <button type="button" onClick={signIn} disabled={signingIn} className="rounded-lg border border-white/15 px-3.5 py-1.5 text-sm hover:bg-white/5 disabled:opacity-60">Sign in</button>
-        </div>
+    <div className="min-h-screen bg-[#111] text-[#f2efe9]">
+      <header className="flex h-16 items-center justify-between border-b border-dashed border-white/10 px-5 md:px-8">
+        <span className="flex items-center gap-2.5">
+          <Image src="/logo-mark.png" alt="" aria-hidden width={48} height={26} priority />
+          <b className="text-[15px] font-bold tracking-[0.18em]">AGENTFLARE</b>
+        </span>
+        <nav className="hidden items-center gap-7 text-sm text-white/80 md:flex">
+          <a href="#name" className="hover:text-white">The name</a>
+          <a href="#edge" className="hover:text-white">How it works</a>
+          <a href="#control" className="hover:text-white">Owner control</a>
+        </nav>
+        <button type="button" onClick={signIn} disabled={signingIn} className="rounded-full bg-brand px-4 py-2 text-sm font-medium text-white hover:brightness-110 disabled:opacity-70">Log in</button>
       </header>
 
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 [background-size:56px_56px] [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" style={{ backgroundImage: GRID }} />
-        <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-brand/20 blur-[120px]" />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 pt-20 pb-24 md:pt-28 lg:grid-cols-[1.05fr_1fr]">
-          <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[.03] px-3 py-1 text-xs text-white/70">
-              <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400" />Live on Sepolia · ENSv2
+      <section className="p-2 md:p-3">
+        <div className="relative overflow-hidden rounded-2xl bg-[#ff5f1f] px-6 pt-24 pb-10 text-center md:pt-32">
+          <div className="pointer-events-none absolute inset-0 [background-size:7px_7px] opacity-60" style={{ backgroundImage: DOTS }} />
+          <div className="pointer-events-none absolute inset-x-0 -bottom-40 mx-auto h-80 w-[70%] rounded-[50%] bg-[radial-gradient(closest-side,#fff7d6,#ffd27a_35%,rgba(255,150,60,.55)_65%,transparent)] blur-xl" />
+          <div className="relative mx-auto max-w-4xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/10 px-3 py-1 text-xs font-medium tracking-wide text-white">
+              <Image src="/brands/ens.svg" alt="" aria-hidden width={12} height={12} />Agent identity on ENS
             </span>
-            <h1 className="mt-6 text-[44px] leading-[1.04] font-semibold tracking-[-0.035em] md:text-[64px]">
-              The network layer<br />for your agent.
-            </h1>
-            <p className="mt-3 text-2xl font-medium tracking-tight text-white/40 md:text-3xl">Not just a kill switch.</p>
-            <p className="mt-6 max-w-lg text-[17px] leading-relaxed text-white/60">
-              Give an agent an ENS name, its own inbox, OAuth apps and a wallet with daily caps. It acts on its own; you keep the passkey and can cut it off in one block.
-            </p>
-            <div className="mt-9 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={signIn} disabled={signingIn} className="inline-flex items-center gap-2 rounded-lg bg-brand px-5 py-3 text-[15px] font-medium text-black shadow-[0_8px_30px_-8px] shadow-brand/60 transition hover:brightness-110 disabled:opacity-70">
-                <Fingerprint className="size-4" />{signingIn ? "Waiting for JAW…" : "Continue with passkey"}
-              </button>
-              <a href="#path" className="inline-flex items-center gap-1.5 rounded-lg px-4 py-3 text-[15px] text-white/70 hover:text-white">How it works<ArrowRight className="size-4" /></a>
-            </div>
-            <p className="mt-5 text-xs text-white/40">No extension or seed phrase. Your passkey is a JAW smart account.</p>
+            <h1 className="mt-6 text-[44px] leading-[1.05] font-medium tracking-[-0.02em] text-white md:text-[72px]">Give your agent an ENS name.<span className="text-white/70"> Let it act on its own.</span></h1>
+            <TypedName />
+            <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-white/90">One ENS name becomes your agent&apos;s identity, email address, app connections and spending limits. It signs up, logs in and pays on its own, and you control every permission from your passkey.</p>
+            <button type="button" onClick={signIn} disabled={signingIn} className="mt-9 inline-flex items-center gap-2 rounded-full bg-[#fffaf2] px-7 py-3.5 text-[15px] font-medium text-[#1b1b1b] shadow-[0_10px_30px_-10px_rgba(0,0,0,.45)] transition hover:-translate-y-0.5 disabled:opacity-70">
+              <Fingerprint className="size-4" />{cta}
+            </button>
+            <p className="mt-4 text-xs text-white/75">No extension, no seed phrase. Your passkey is a JAW smart account.</p>
           </div>
-          <Session />
+          <Brands />
         </div>
       </section>
 
-      <section id="path" className="border-t border-white/[.07]">
-        <div className="mx-auto max-w-6xl px-5 py-24">
-          <Eyebrow>How it works</Eyebrow>
-          <h2 className="mt-3 max-w-2xl text-3xl font-semibold tracking-tight md:text-[40px] md:leading-tight">Every call goes through the edge. The edge reads ENS.</h2>
-          <p className="mt-4 max-w-2xl text-white/55">Apps never hold the agent. They hold a scoped token, and Agentflare checks the agent&apos;s on-chain status, the app&apos;s lease and its caps before anything runs.</p>
-          <Path />
-        </div>
+      <section id="name" className="relative mx-auto max-w-[1320px] border-x border-dashed border-white/10 px-5 pt-20 md:px-10">
+        <h2 className="text-center text-4xl font-medium tracking-tight md:text-5xl">The name is the agent.</h2>
+        <p className="mx-auto mt-4 max-w-xl text-center text-white/65">Its records hold the email, the apps it trusts and what each may do. Resolve the name and you know exactly what the agent is allowed to do.</p>
+        <Network />
       </section>
 
-      <section id="control" className="border-t border-white/[.07]">
-        <div className="mx-auto grid max-w-6xl gap-px overflow-hidden px-5 py-24 md:grid-cols-2 lg:grid-cols-4">
-          <Feature icon={KeyRound} title="Named on ENS" text="Each agent is a subname with its own records, resolver and roles. Apps are subnames of the agent." />
-          <Feature icon={Mail} title="Its own inbox" text="name@agents domain mail, so it can sign up, receive receipts and read one-time codes." />
-          <Feature icon={Wallet} title="Capped wallet" text="Each app pays through its own JAW session key with an on-chain daily cap in ETH or USDC." />
-          <Feature icon={Power} title="Owner control" text="Leases, liveness and revocation live on-chain. Pause the agent and every app stops on the next call." />
-        </div>
+      <section id="edge" className="relative mx-auto max-w-[1320px] border-x border-t border-dashed border-white/10 px-5 py-20 md:px-10">
+        <h2 className="text-center text-4xl font-medium tracking-tight md:text-5xl">Every call resolves the name first.</h2>
+        <p className="mx-auto mt-4 max-w-2xl text-center text-white/65">Apps hold a scoped OAuth token, never the agent. Before any tool runs, the Agentflare edge reads the agent&apos;s ENS records. Change a record and the next call follows it.</p>
+        <EdgePath />
       </section>
 
-      <section className="border-t border-white/[.07]">
-        <div className="relative mx-auto max-w-6xl overflow-hidden px-5 py-20 text-center">
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto h-40 w-2/3 rounded-full bg-brand/15 blur-[90px]" />
-          <h2 className="relative text-3xl font-semibold tracking-tight md:text-4xl">Give your agent a name.</h2>
-          <button type="button" onClick={signIn} disabled={signingIn} className="relative mt-7 inline-flex items-center gap-2 rounded-lg bg-white px-5 py-3 text-[15px] font-medium text-black hover:bg-white/90 disabled:opacity-70">
-            <Fingerprint className="size-4" />Open the console
-          </button>
-        </div>
+      <section id="control" className="mx-auto grid max-w-[1320px] border-x border-t border-dashed border-white/10 md:grid-cols-3">
+        <Feature icon={KeyRound} title="You hold the name" text="The agent's name, roles and liveness sit under your passkey. Pause it or drop an app with one ENS update." />
+        <Feature icon={Plug} title="Apps are subnames" text="ChatGPT, Claude or Grok connect over OAuth and MCP. Each one gets its own subname, scopes and session key." />
+        <Feature icon={ShieldCheck} title="Money with limits" text="Payments come from your JAW account through a daily ETH or USDC cap per app, enforced on-chain, with no popup." />
       </section>
 
-      <footer className="border-t border-white/[.07]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-8 text-sm text-white/40">
-          <span className="flex items-center gap-2"><Image src="/logo-mark.png" alt="" aria-hidden width={30} height={16} />Agentflare</span>
-          <span>ENS · JAW · MCP</span>
-        </div>
+      <footer className="mx-auto flex max-w-[1320px] flex-col items-center justify-between gap-4 border-x border-t border-dashed border-white/10 px-8 py-10 text-sm text-white/55 md:flex-row">
+        <span className="flex items-center gap-2"><Image src="/logo-mark.png" alt="" aria-hidden width={30} height={16} />Agentflare · Sepolia testnet · ENSv2</span>
+        <button type="button" onClick={signIn} disabled={signingIn} className="inline-flex items-center gap-1.5 text-white hover:text-brand">Open the console<ArrowRight className="size-4" /></button>
       </footer>
     </div>
   );
 }
 
-type Line = { kind: "user" | "edge" | "tool" | "ok"; text: string; out?: string };
-const SCRIPT: Line[] = [
-  { kind: "user", text: "Buy the hoodie at demo-shop.store for me" },
-  { kind: "edge", text: "research.agentflare.eth · status active · lease ok" },
-  { kind: "tool", text: "identity_whoami", out: "research.agentflare@agents.leofranklin.me" },
-  { kind: "tool", text: "inbox_wait_for_otp", out: "code 482913 from shop" },
-  { kind: "tool", text: 'wallet_send { amount_usd: 4.99, token: "USDC" }', out: "0x5f3c… confirmed" },
-  { kind: "ok", text: "Order #1042 paid · 4.99 of 5.00 USDC used today" },
-];
-
-/** A looping MCP session: what an agent does after it is asked to buy something. */
-function Session() {
-  const [shown, setShown] = useState(0);
+/** Types out example agent names one after another. */
+function TypedName() {
+  const [i, setI] = useState(0);
+  const [len, setLen] = useState(0);
+  const [back, setBack] = useState(false);
+  const name = NAMES[i];
   useEffect(() => {
-    const t = setTimeout(() => setShown((n) => (n > SCRIPT.length + 2 ? 0 : n + 1)), shown === 0 ? 500 : 1100);
+    const done = !back && len === name.length;
+    const t = setTimeout(() => {
+      if (done) return setBack(true);
+      if (back && len === 0) { setBack(false); setI((i + 1) % NAMES.length); return; }
+      setLen(len + (back ? -1 : 1));
+    }, done ? 1800 : back ? 25 : 55);
     return () => clearTimeout(t);
-  }, [shown]);
+  }, [i, len, back, name.length]);
   return (
-    <div className="relative">
-      <div className="absolute -inset-px rounded-2xl bg-gradient-to-b from-brand/50 via-white/10 to-transparent" />
-      <div className="relative overflow-hidden rounded-2xl bg-[#111113] shadow-2xl shadow-black/60">
-        <div className="flex items-center gap-2 border-b border-white/[.07] px-4 py-3">
-          <span className="size-2.5 rounded-full bg-white/15" /><span className="size-2.5 rounded-full bg-white/15" /><span className="size-2.5 rounded-full bg-white/15" />
-          <span className="ml-3 font-mono text-xs text-white/45">research--agentflare/mcp</span>
-          <span className="ml-auto rounded bg-brand/15 px-1.5 py-0.5 font-mono text-[10px] text-brand">wallet:spend</span>
-        </div>
-        <div className="min-h-[340px] space-y-3.5 p-5 font-mono text-[13px] leading-relaxed">
-          {SCRIPT.slice(0, Math.min(shown, SCRIPT.length)).map((l, i) => <SessionLine key={i} line={l} />)}
-          {shown < SCRIPT.length && <span className="inline-block h-4 w-2 animate-pulse bg-brand/80" />}
-        </div>
+    <div className="mt-7 inline-flex h-11 items-center gap-2 rounded-full bg-black/25 px-5 font-mono text-[15px] text-white ring-1 ring-white/25 backdrop-blur md:text-lg">
+      <span className="size-2 rounded-full bg-[#7dffb0] shadow-[0_0_8px_#7dffb0]" />
+      {name.slice(0, len)}<span className="-ml-1 h-5 w-[2px] animate-pulse bg-white" />
+    </div>
+  );
+}
+
+/** Scrolling strip of what Agentflare is built on and works with. */
+function Brands() {
+  const row = BRANDS.map((b) => (
+    <span key={b.src} className="flex shrink-0 items-center gap-2 text-[15px] font-medium text-white">
+      <Image src={`/brands/${b.src}.svg`} alt={b.label ?? b.src} width={b.w ?? 20} height={20} className="h-5 w-auto" />{b.label}
+    </span>
+  ));
+  return (
+    <div className="relative mx-auto mt-24 max-w-4xl">
+      <p className="text-xs font-medium tracking-[0.16em] text-white/75 uppercase">Built on ENS and JAW · works with your AI</p>
+      <div className="mt-5 overflow-hidden opacity-90 [mask-image:linear-gradient(90deg,transparent,black_15%,black_85%,transparent)]">
+        <div className="flex w-max animate-[marquee_28s_linear_infinite] gap-14 pr-14">{row}{row.map((r) => <span key={`${r.key}-2`} className="contents">{r}</span>)}</div>
       </div>
     </div>
   );
 }
 
-function SessionLine({ line }: { line: Line }) {
-  const base = "animate-in fade-in slide-in-from-bottom-1 duration-300";
-  if (line.kind === "user") return <div className={cn(base, "text-white")}><span className="text-white/35">you › </span>{line.text}</div>;
-  if (line.kind === "edge") return <div className={cn(base, "flex items-center gap-2 text-emerald-400/90")}><ShieldCheck className="size-3.5 shrink-0" />{line.text}</div>;
-  if (line.kind === "ok") return <div className={cn(base, "flex items-center gap-2 rounded-md border border-brand/30 bg-brand/10 px-3 py-2 text-brand")}><Check className="size-3.5 shrink-0" />{line.text}</div>;
+const NODES: { icon: LucideIcon; label: string; record: string; x: number; y: number }[] = [
+  { icon: Mail, label: "Inbox", record: "text: email", x: 300, y: 120 },
+  { icon: Plug, label: "Apps", record: "subnames", x: 720, y: 150 },
+  { icon: Wallet, label: "Wallet", record: "addr + caps", x: 690, y: 410 },
+  { icon: Fingerprint, label: "Owner", record: "roles", x: 320, y: 420 },
+];
+
+/** A dotted sphere with the agent at its centre, linked to what its ENS name holds. */
+function Network() {
+  const dots: { x: number; y: number; o: number }[] = [];
+  for (let y = 20; y < 540; y += 10) {
+    for (let x = 240; x < 780; x += 10) {
+      const dx = (x - 510) / 270, dy = (y - 280) / 260, d = dx * dx + dy * dy;
+      if (d > 1) continue;
+      const land = Math.sin(x * 0.021) + Math.cos(y * 0.027) + Math.sin((x + y) * 0.013);
+      if (land > 0.35) dots.push({ x, y, o: 0.25 + 0.6 * (1 - d) });
+    }
+  }
+  const curve = (n: (typeof NODES)[number]) => `M510 280 Q ${(510 + n.x) / 2} ${Math.min(280, n.y) - 60} ${n.x} ${n.y}`;
   return (
-    <div className={base}>
-      <span className="text-brand">→ </span><span className="text-white/85">{line.text}</span>
-      <div className="pl-4 break-all text-white/40">{line.out}</div>
+    <div className="relative mx-auto mt-6 max-w-[1020px]">
+      <svg viewBox="0 0 1020 560" className="w-full" aria-hidden>
+        <defs>
+          <radialGradient id="glow"><stop offset="0" stopColor="#ff5f1f" stopOpacity=".28" /><stop offset="1" stopColor="#ff5f1f" stopOpacity="0" /></radialGradient>
+        </defs>
+        <circle cx="510" cy="280" r="275" fill="none" stroke="rgba(255,255,255,.08)" />
+        <ellipse cx="510" cy="280" rx="120" ry="275" fill="none" stroke="rgba(255,255,255,.06)">
+          <animate attributeName="rx" values="120;270;120" dur="14s" repeatCount="indefinite" />
+        </ellipse>
+        <ellipse cx="510" cy="280" rx="275" ry="90" fill="none" stroke="rgba(255,255,255,.06)" />
+        {dots.map((d, k) => <circle key={`${d.x}-${d.y}`} cx={d.x} cy={d.y} r="1.9" fill="#ff5f1f" opacity={d.o} className={k % 9 === 0 ? "animate-pulse" : undefined} />)}
+        <circle cx="510" cy="280" r="150" fill="url(#glow)" />
+        {NODES.map((n, k) => (
+          <g key={n.label}>
+            <path d={curve(n)} fill="none" stroke="#ff6a2b" strokeWidth="1.6" className="[stroke-dasharray:5_6] animate-[dash_1.6s_linear_infinite]" />
+            <circle r="4" fill="#ffd27a"><animateMotion dur="2.4s" begin={`${k * 0.6}s`} repeatCount="indefinite" path={curve(n)} /></circle>
+          </g>
+        ))}
+      </svg>
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
+        <div className="relative mx-auto grid size-16 place-items-center rounded-full bg-[#ff5f1f] shadow-[0_0_0_8px_rgba(255,95,31,.18),0_0_40px_rgba(255,95,31,.6)]">
+          <span className="absolute inset-0 animate-ping rounded-full bg-[#ff5f1f]/40 [animation-duration:2.5s]" />
+          <Bot className="relative size-7 text-white" />
+        </div>
+        <span className="mt-2 block rounded-full bg-black/60 px-3 py-1 font-mono text-xs text-white">research.agentflare.eth</span>
+      </div>
+      {NODES.map((n) => (
+        <div key={n.label} className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: `${(n.x / 1020) * 100}%`, top: `${(n.y / 560) * 100}%` }}>
+          <div className="mx-auto grid size-12 place-items-center rounded-full border border-[#ff6a2b] bg-[#1a1a1a] text-[#ff6a2b]"><n.icon className="size-5" /></div>
+          <span className="mt-1.5 block text-xs text-white/80">{n.label}</span>
+          <span className="block font-mono text-[10px] text-white/40 max-md:hidden">{n.record}</span>
+        </div>
+      ))}
+      <Callout className="top-[30%] left-0" title="Signs up by itself">Uses its own email address and reads the one-time code from its inbox.</Callout>
+      <Callout className="top-[58%] right-0" title="Pays inside your limits">Each app gets its own JAW session key with a daily cap enforced on-chain.</Callout>
     </div>
   );
 }
 
-const APPS = ["ChatGPT", "Claude", "Grok"];
-const CHECKS = ["ENS status is active", "App lease not expired", "Scope covers the tool", "Spend under today's cap"];
+const APPS = [{ src: "openai", label: "ChatGPT" }, { src: "claude", label: "Claude" }, { src: "grok", label: "Grok" }];
+const CHECKS = ["Name resolves, agent is active", "App subname has a live lease", "Scope record allows this tool", "Payment fits today's cap"];
 const GETS: { icon: LucideIcon; label: string; sub: string }[] = [
   { icon: KeyRound, label: "Identity", sub: "research.agentflare.eth" },
-  { icon: Inbox, label: "Inbox", sub: "mail and one-time codes" },
-  { icon: Wallet, label: "Wallet", sub: "JAW session key, capped" },
+  { icon: Inbox, label: "Inbox", sub: "email and one-time codes" },
+  { icon: Wallet, label: "Wallet", sub: "capped JAW session key" },
 ];
+const STEPS = CHECKS.length + 3;
 
-/** Apps on the left, the Agentflare edge in the middle, what the agent can use on the right. */
-function Path() {
+/** An app's call travelling through the edge: each ENS check lights up, then the agent's tools open. */
+function EdgePath() {
+  const [tick, setTick] = useState(0);
+  const step = tick % (STEPS + 2);
+  const app = Math.floor(tick / (STEPS + 2)) % APPS.length;
+  useEffect(() => {
+    const t = setTimeout(() => setTick((n) => n + 1), step === 0 ? 1200 : 700);
+    return () => clearTimeout(t);
+  }, [tick, step]);
+  const passed = Math.max(0, Math.min(CHECKS.length, step - 1));
+  const through = step > CHECKS.length + 1;
   return (
-    <div className="mt-14 grid items-stretch gap-4 lg:grid-cols-[1fr_auto_1.2fr_auto_1fr]">
-      <Column title="Apps · OAuth + MCP">
-        {APPS.map((a) => <Chip key={a}>{a}<span className="ml-auto font-mono text-[11px] text-white/35">{a.toLowerCase()}.research…</span></Chip>)}
-      </Column>
-      <Wire />
-      <div className="relative rounded-xl border border-brand/40 bg-gradient-to-b from-brand/[.12] to-transparent p-5">
-        <div className="flex items-center gap-2.5">
-          <Image src="/logo-mark.png" alt="" aria-hidden width={34} height={18} />
-          <b className="font-semibold">Agentflare edge</b>
-          <span className="ml-auto font-mono text-[11px] text-white/40">every call</span>
-        </div>
-        <ul className="mt-5 space-y-2.5">
-          {CHECKS.map((c) => <li key={c} className="flex items-center gap-2.5 text-sm text-white/80"><span className="grid size-5 place-items-center rounded-full bg-brand/20 text-brand"><Check className="size-3" /></span>{c}</li>)}
+    <div className="mt-14 grid items-stretch gap-0 lg:grid-cols-[1fr_72px_1.15fr_72px_1fr]">
+      <Panel title="Apps · OAuth + MCP">
+        {APPS.map((a, k) => (
+          <Row key={a.src} active={k === app && step > 0}>
+            <Image src={`/brands/${a.src}.svg`} alt="" aria-hidden width={16} height={16} />{a.label}
+            <span className="ml-auto font-mono text-[11px] text-white/40">{a.src === "openai" ? "chatgpt" : a.src}.research</span>
+          </Row>
+        ))}
+      </Panel>
+      <Wire active={step === 1} />
+      <Panel title="Agentflare edge" accent>
+        <ul className="space-y-3">
+          {CHECKS.map((c, k) => {
+            const on = k < passed;
+            return (
+              <li key={c} className={cn("flex items-center gap-3 text-sm transition-colors duration-300", on ? "text-white" : "text-white/40")}>
+                <span className={cn("grid size-5 place-items-center rounded-full border transition-all duration-300", on ? "border-[#ff6a2b] bg-[#ff6a2b] text-black shadow-[0_0_12px_#ff6a2b]" : "border-white/20 text-transparent")}><Check className="size-3" strokeWidth={3} /></span>
+                {c}
+              </li>
+            );
+          })}
         </ul>
-        <p className="mt-5 border-t border-white/10 pt-4 text-xs text-white/45">Any check fails, the call is refused. No restart, no key rotation.</p>
-      </div>
-      <Wire />
-      <Column title="The agent gets">
-        {GETS.map((g) => <Chip key={g.label}><g.icon className="size-4 text-brand" /><span>{g.label}</span><span className="ml-auto truncate text-xs text-white/40">{g.sub}</span></Chip>)}
-      </Column>
+        <p className="mt-5 border-t border-dashed border-white/15 pt-4 font-mono text-[11px] text-white/45">any check fails → the call is refused</p>
+      </Panel>
+      <Wire active={step === CHECKS.length + 2} />
+      <Panel title="The agent gets">
+        {GETS.map((g) => (
+          <Row key={g.label} active={through}>
+            <g.icon className="size-4 text-[#ff6a2b]" />{g.label}<span className="ml-auto truncate text-xs text-white/40">{g.sub}</span>
+          </Row>
+        ))}
+      </Panel>
     </div>
   );
 }
 
-function Wire() {
+function Panel({ title, accent, children }: { title: string; accent?: boolean; children: React.ReactNode }) {
   return (
-    <svg aria-hidden className="mx-auto h-10 w-6 self-center lg:h-6 lg:w-14" viewBox="0 0 56 24" preserveAspectRatio="none">
-      <path d="M0 12 H56" className="hidden lg:block [stroke-dasharray:5_6] animate-[dash_1.4s_linear_infinite]" stroke="#f6821f" strokeWidth="1.5" fill="none" />
-      <path d="M28 0 V24" className="lg:hidden [stroke-dasharray:5_6] animate-[dash_1.4s_linear_infinite]" stroke="#f6821f" strokeWidth="3" fill="none" />
-    </svg>
-  );
-}
-
-function Column({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-xl border border-white/[.08] bg-white/[.02] p-5">
-      <Eyebrow>{title}</Eyebrow>
+    <div className={cn("relative border border-dashed p-5", accent ? "border-[#ff6a2b]/80 bg-[#ff5f1f]/[.06]" : "border-white/15 bg-[#141414]")}>
+      <span className="absolute -top-px -left-px size-2.5 border-t-2 border-l-2 border-[#ff6a2b]" />
+      <span className="absolute -right-px -bottom-px size-2.5 border-r-2 border-b-2 border-[#ff6a2b]" />
+      <b className={cn("block font-mono text-[11px] font-normal tracking-[0.14em] uppercase", accent ? "text-[#ff7a3d]" : "text-white/55")}>{title}</b>
       <div className="mt-4 space-y-2.5">{children}</div>
     </div>
   );
 }
 
-function Chip({ children }: { children: React.ReactNode }) {
-  return <div className="flex items-center gap-2.5 rounded-lg border border-white/[.08] bg-[#121214] px-3 py-2.5 text-sm">{children}</div>;
+function Row({ active, children }: { active?: boolean; children: React.ReactNode }) {
+  return <div className={cn("flex items-center gap-2.5 border px-3 py-2.5 text-sm transition-all duration-500", active ? "border-[#ff6a2b]/70 bg-[#ff5f1f]/10 text-white" : "border-white/10 bg-[#111] text-white/75")}>{children}</div>;
 }
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return <span className="font-mono text-[11px] tracking-[0.14em] text-brand uppercase">{children}</span>;
+/** Dashed connector between panels; a packet runs along it while `active`. */
+function Wire({ active }: { active: boolean }) {
+  return (
+    <div className="relative mx-auto h-12 w-px lg:h-px lg:w-full lg:self-center">
+      <div className="absolute inset-0 border-l border-dashed border-[#ff6a2b]/60 lg:border-t lg:border-l-0" />
+      {active && <span className="absolute left-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ffd27a] shadow-[0_0_12px_#ffb547] max-lg:animate-[travel-y_.7s_linear] lg:top-1/2 lg:animate-[travel_.7s_linear]" />}
+    </div>
+  );
+}
+
+function Callout({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("absolute hidden w-64 border border-dashed border-[#ff6a2b]/80 bg-[#111]/85 px-4 py-3 text-sm leading-snug text-[#ff7a3d] md:block", className)}>
+      <span className="absolute -top-px -left-px size-2.5 border-t-2 border-l-2 border-[#ff6a2b]" />
+      <span className="absolute -right-px -bottom-px size-2.5 border-r-2 border-b-2 border-[#ff6a2b]" />
+      <b className="block text-base font-medium">{title}</b>{children}
+    </div>
+  );
 }
 
 function Feature({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
   return (
-    <div className="border-l border-white/[.07] px-6 py-2 first:border-l-0 max-md:border-l-0 max-md:py-6">
-      <Icon className="size-5 text-brand" strokeWidth={1.75} />
-      <h3 className="mt-4 font-medium">{title}</h3>
-      <p className="mt-2 text-sm leading-relaxed text-white/50">{text}</p>
+    <div className="border-dashed border-white/10 px-8 py-10 md:border-r md:last:border-r-0">
+      <Icon className="size-7 text-white/85" strokeWidth={1.5} />
+      <h3 className="mt-5 text-lg font-medium">{title}</h3>
+      <p className="mt-2 leading-relaxed text-white/60">{text}</p>
     </div>
   );
 }
