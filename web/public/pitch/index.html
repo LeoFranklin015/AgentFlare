@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agentflare · The network layer for agents</title>
+<style>
+@font-face{font-family:"Inter";src:url("assets/fonts/Inter.ttf") format("truetype");font-weight:100 900;font-display:block}
+@font-face{font-family:"JBMono";src:url("assets/fonts/JetBrainsMono.ttf") format("truetype");font-weight:100 800;font-display:block}
+:root{--o:#ff6a2b;--o2:#ff5f1f;--o3:#ff7a3d;--amber:#ffd27a;--brand:#f6821f;--bg:#111111;--card:#1b1b1b;--card2:#1b1b1b;--warm:#161210;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.06);--fg:#fafafa;--muted:#a1a1a1;--dim:#8a8a8a;--green:#3ddc84;
+  --ease:cubic-bezier(.16,.84,.24,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#0a0a0a;overflow:hidden;font-family:"Inter",system-ui,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
+.mono{font-family:"JBMono",ui-monospace,monospace}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:0 0;background:var(--bg);overflow:hidden;cursor:pointer}
+/* background */
+#stage::after{content:"";position:absolute;top:0;bottom:0;left:48px;right:48px;border-left:1px dashed var(--bd2);border-right:1px dashed var(--bd2);pointer-events:none}
+#stage::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.035) 1px,transparent 1.1px);background-size:32px 32px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 45%,#000 30%,transparent 80%);mask-image:radial-gradient(ellipse at 50% 45%,#000 30%,transparent 80%)}
+.glow{display:none;position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,rgba(243,128,32,.30),rgba(243,128,32,.10) 55%,transparent);animation:breathe 6s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
+/* slides */
+.slide{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .6s ease,visibility 0s .6s}
+.slide.active{opacity:1;visibility:visible;transition:opacity .6s ease,visibility 0s}
+/* entrance system: animate transform + opacity only */
+.a{opacity:0;transform:var(--from,translateY(36px));transition:opacity 0s .6s,transform 0s .6s;will-change:transform,opacity}
+.active .a{opacity:1;transform:var(--to,none);transition:opacity .8s var(--ease) calc(var(--d,0)*1s),transform 1s var(--ease) calc(var(--d,0)*1s)}
+.f-scale{--from:scale(.86)}
+.f-pop{--from:scale(.4)}
+.f-left{--from:translateX(-60px)}
+.f-right{--from:translateX(60px)}
+.f-down{--from:translateY(-30px)}
+.f-fade{--from:none}
+.draw{stroke-dasharray:1 1;stroke-dashoffset:1;transition:stroke-dashoffset 0s .6s}
+.active .draw{stroke-dashoffset:0;transition:stroke-dashoffset 1s cubic-bezier(.6,0,.2,1) calc(var(--d,0)*1s)}
+.pkt{filter:drop-shadow(0 0 4px rgba(255,106,43,.6));stroke-dasharray:.05 1.2;stroke-dashoffset:.07;opacity:0}
+.active .pkt{animation:flow var(--t,2.2s) linear calc(var(--d,0)*1s) infinite;opacity:1;transition:opacity .4s calc(var(--d,0)*1s)}
+@keyframes flow{from{stroke-dashoffset:.05}to{stroke-dashoffset:-1.1}}
+/* type */
+.kicker{font-family:"JBMono",monospace;font-size:24px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);font-weight:500}
+h1,h2{font-weight:750;letter-spacing:-.035em;line-height:1.02}
+.grad{background:linear-gradient(90deg,var(--o2),var(--o3));-webkit-background-clip:text;background-clip:text;color:transparent}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:20px;box-shadow:0 16px 34px -12px rgba(0,0,0,.6)}
+.pill{display:inline-flex;align-items:center;gap:22px;background:var(--warm);border:1px solid rgba(255,106,43,.4);border-radius:18px;padding:24px 36px;box-shadow:0 16px 34px -12px rgba(0,0,0,.6)}
+.caret{display:inline-block;width:.55em;height:1.05em;background:var(--o);vertical-align:-.15em;margin-left:4px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.ok{display:inline-flex;align-items:center;gap:8px;font-family:"JBMono",monospace;font-size:22px;color:var(--green);border:1px solid rgba(61,220,132,.45);background:rgba(61,220,132,.08);border-radius:999px;padding:6px 16px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--green);display:inline-block;box-shadow:0 0 12px var(--green)}
+.abs{position:absolute}
+.center{left:0;right:0;text-align:center}
+/* chrome */
+#brand{position:absolute;left:64px;top:44px;display:flex;align-items:center;gap:14px;font-weight:700;letter-spacing:.22em;font-size:20px;transition:opacity .5s;z-index:5}
+#brand img{height:32px}
+#brand.hide{opacity:0}
+#counter{position:absolute;right:64px;bottom:40px;font-family:"JBMono",monospace;font-size:22px;color:var(--dim);z-index:5}
+#counter b{color:var(--fg);font-weight:600}
+#hint{position:absolute;left:64px;bottom:40px;font-family:"JBMono",monospace;font-size:18px;color:#4a4a4a;z-index:5}
+#auto-badge{position:absolute;right:64px;top:44px;font-family:"JBMono",monospace;font-size:20px;color:var(--o);opacity:0;transition:opacity .4s;z-index:5}
+#auto-badge.on{opacity:1}
+#bar{position:absolute;left:0;bottom:0;height:4px;width:100%;background:linear-gradient(90deg,var(--o2),var(--o3));transform-origin:0 50%;transform:scaleX(0);z-index:5}
+#notes{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);width:min(1100px,92vw);background:rgba(27,27,27,.96);border:1px solid var(--bd);border-radius:16px;padding:22px 28px;
+  font-size:clamp(16px,1.6vw,24px);line-height:1.45;color:var(--fg);opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;z-index:20}
+#notes.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#notes small{display:block;font-family:"JBMono",monospace;color:var(--dim);font-size:.7em;letter-spacing:.12em;margin-bottom:8px;text-transform:uppercase}
+/* ---------- slide 1 ---------- */
+#s1 .logo{left:50%;top:96px;width:560px;margin-left:-280px}
+#s1 .h1{top:500px;font-size:104px}
+#s1 .sub{top:632px;font-size:40px;color:var(--muted);font-weight:450;letter-spacing:-.01em}
+#s1 .namewrap{top:760px}
+#s1 .pill{font-size:52px}
+/* ---------- slide 2 ---------- */
+#s2 .kicker{left:140px;top:150px}
+#s2 h2{left:140px;top:200px;font-size:112px}
+#s2 .lede{left:140px;top:500px;width:860px;font-size:38px;line-height:1.35;color:var(--muted)}
+#s2 .lede b{color:var(--fg);font-weight:650}
+#s2 .neg{left:140px;top:650px;font-family:"JBMono",monospace;font-size:26px;color:#e9b3ad}
+.toast{width:620px;padding:18px 24px 20px;border-radius:18px;background:var(--card);border:1px solid var(--bd);box-shadow:0 16px 34px -12px rgba(0,0,0,.6)}
+.toast .h{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:600;color:#d4d4d4}
+.toast .h .tm{margin-left:auto;font-family:"JBMono",monospace;font-size:16px;color:var(--dim);font-weight:400}
+.toast .m{font-size:25px;line-height:1.38;margin-top:10px;color:var(--fg)}
+#s2 .cap{left:1130px;top:690px;font-family:"JBMono",monospace;font-size:16px;color:#5c5c5c;letter-spacing:.06em}
+.hand{top:790px;width:520px;height:110px;display:flex;align-items:center;gap:22px;padding:0 26px}
+.hand .ic{width:64px;height:64px;border-radius:16px;background:#141414;border:1px solid var(--bd);color:#e5e5e5;display:grid;place-items:center;flex:none}
+.hand .t{white-space:nowrap;font-size:32px;font-weight:700;letter-spacing:-.02em}
+.hand .tag{margin-left:auto;font-family:"JBMono",monospace;font-size:17px;color:#e9b3ad;border:1px solid rgba(233,179,173,.28);background:rgba(233,179,173,.05);border-radius:999px;padding:6px 12px;white-space:nowrap}
+/* ---------- slide 3 ---------- */
+#s3 .kicker{top:118px}
+#s3 .an1{top:170px;font-size:44px;color:var(--muted);font-weight:500;letter-spacing:-.015em}
+#s3 .an2{top:232px;font-size:58px;font-weight:720;letter-spacing:-.03em}
+#s3 .namewrap{top:360px}
+#s3 .pill{font-size:46px;padding:20px 34px}
+.pw{top:620px;width:390px;height:300px;padding:34px 32px}
+.pw .ic{width:68px;height:68px;border-radius:16px;background:#141414;border:1px solid var(--bd);color:#e5e5e5;display:grid;place-items:center;margin-bottom:26px}
+.pw .t{font-size:42px;font-weight:720;letter-spacing:-.02em}
+.pw .v{font-family:"JBMono",monospace;font-size:22px;color:var(--muted);margin-top:14px;line-height:1.45}
+/* ---------- slide 4 (hero) ---------- */
+#s4 .kicker{top:96px}
+#s4 h2{top:140px;font-size:76px}
+.node{left:700px;top:430px;width:420px;height:180px;border-radius:24px;background:var(--warm);border:1px solid rgba(255,106,43,.45);
+  box-shadow:0 0 60px -10px rgba(255,95,31,.28),0 16px 34px -12px rgba(0,0,0,.6);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2}
+.node .n1{font-family:"JBMono",monospace;font-size:66px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.node .n2{font-family:"JBMono",monospace;font-size:34px;color:var(--o3);margin-top:10px}
+.node .ens{position:absolute;top:-20px;left:-16px;display:inline-flex;align-items:center;gap:8px;font-family:"JBMono",monospace;font-size:18px;color:#cfe3f0;background:#13202a;border:1px solid rgba(0,128,188,.45);border-radius:999px;padding:4px 12px}
+.node .ok{position:absolute;top:-22px;right:-18px;font-size:18px;padding:4px 12px;background:#12201a}
+.ring{display:none;position:absolute;left:910px;top:520px;width:520px;height:520px;margin:-260px 0 0 -260px;border-radius:50%;border:2px solid rgba(243,128,32,.55);opacity:0;z-index:1}
+.active .ring{animation:ring 3.6s ease-out infinite}
+.active .ring.r2{animation-delay:1.2s}.active .ring.r3{animation-delay:2.4s}
+@keyframes ring{0%{transform:scale(.55);opacity:.7}100%{transform:scale(1.5);opacity:0}}
+.app{left:150px;width:280px;height:92px;display:flex;align-items:center;gap:20px;padding:0 24px;font-size:32px;font-weight:650;z-index:2}
+.app svg{flex:none}
+.rec{left:1330px;width:470px;height:96px;padding:12px 26px;display:flex;flex-direction:column;justify-content:center;z-index:2}
+.rec .k{font-family:"JBMono",monospace;font-size:19px;color:var(--dim);letter-spacing:.04em}
+.rec .v{font-family:"JBMono",monospace;font-size:26px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:12px}
+.rec .v .tag{font-size:16px;background:#262626;border-radius:6px;padding:3px 8px;color:#ddd}
+.pt{top:856px;height:96px;display:flex;align-items:center;gap:16px;padding:0 26px;white-space:nowrap;font-size:27px;font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.pt .num{font-family:"JBMono",monospace;color:var(--o3);font-size:24px;flex:none}
+/* ---------- slide 5 ---------- */
+#s5 .kicker{left:140px;top:110px}
+#s5 h2{left:140px;top:156px;font-size:80px}
+.win{left:140px;top:290px;width:1060px;height:690px;overflow:hidden}
+.win .bar{height:62px;border-bottom:1px solid var(--bd);display:flex;align-items:center;padding:0 24px;gap:10px;font-size:20px;color:var(--muted)}
+.win .bar i{width:13px;height:13px;border-radius:50%;background:#2d2a28;display:inline-block}
+.win .bar .ttl{margin-left:auto;margin-right:auto;font-weight:500;display:flex;align-items:center;gap:10px}
+.win .bar .live{font-family:"JBMono",monospace;color:var(--o);font-size:18px}
+.bubble{position:absolute;right:30px;top:84px;max-width:760px;background:#262626;border-radius:22px;padding:18px 26px;font-size:28px;line-height:1.35}
+.bubble .mono{color:var(--o3);font-size:25px;display:inline-flex;align-items:center;gap:10px}
+.step{position:absolute;left:30px;width:1000px;height:100px;border:1px solid var(--bd);background:#151515;border-radius:16px;display:flex;align-items:center;gap:22px;padding:0 24px}
+.step .ck{width:46px;height:46px;border-radius:50%;background:rgba(61,220,132,.12);border:1.5px solid rgba(61,220,132,.6);display:grid;place-items:center;flex:none}
+.step .c{font-family:"JBMono",monospace;font-size:28px;color:var(--fg)}
+.step .r{font-family:"JBMono",monospace;font-size:22px;color:var(--muted);margin-top:6px}
+.step .r b{color:var(--fg);font-weight:600}
+.bw{border-radius:14px;overflow:hidden;border:1px solid var(--bd);background:#fff;box-shadow:0 24px 48px -16px rgba(0,0,0,.75)}
+.bw .bb{height:40px;background:#1b1b1b;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:10px;padding:0 14px;font-family:"JBMono",monospace;font-size:15px;color:var(--muted)}
+.bw .bb i{width:10px;height:10px;border-radius:50%;background:#2d2a28;display:inline-block}
+.bw .bb .u{margin-left:8px;display:flex;align-items:center;gap:8px;background:#111;border-radius:8px;padding:4px 10px;white-space:nowrap;overflow:hidden}
+.bw img.shot{display:block;width:100%}
+.tagc{display:inline-flex;align-items:center;gap:10px;font-family:"JBMono",monospace;font-size:20px;border-radius:999px;padding:8px 16px;background:#1b1b1b;border:1px solid var(--bd);color:var(--fg);box-shadow:0 12px 24px -10px rgba(0,0,0,.7);white-space:nowrap}
+.emailfill{position:absolute;left:47px;top:219px;width:360px;height:40px;background:#fff;font-family:"JBMono",monospace;font-size:14.5px;color:#111;display:flex;align-items:center;padding-left:4px;white-space:nowrap;overflow:hidden}
+.wal{left:1240px;top:946px;width:560px;height:52px;display:flex;align-items:center;gap:16px;padding:0 20px;font-family:"JBMono",monospace;font-size:19px;color:var(--muted);border-radius:14px}
+.wal b{color:var(--fg);font-weight:600}
+.meter{flex:1;height:10px;border-radius:99px;background:#262626;overflow:hidden}
+.meter i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--o2),var(--o3));transform-origin:0 50%;transform:scaleX(0);transition:transform 0s .6s}
+.active .meter i{transform:scaleX(.01);transition:transform 1s var(--ease) 2.5s}
+/* ---------- slide 6 ---------- */
+#s6 .logo{left:50%;top:120px;width:560px;margin-left:-280px}
+#s6 h2{top:520px;font-size:100px}
+#s6 .url{top:800px}
+#s6 .pill{font-size:44px;padding:20px 36px}
+#s6 .by{top:950px;font-size:24px;color:var(--dim);font-family:"JBMono",monospace}
+@media (prefers-reduced-motion:reduce){
+  .a,.active .a{opacity:1!important;transform:var(--to,none)!important;transition:none!important}
+  .draw,.active .draw{stroke-dashoffset:0!important;transition:none!important}
+  .pkt,.ring,.caret{display:none}
+  .glow{animation:none}
+  .slide,.slide.active,#brand,#notes{transition:none}
+  .meter i,.active .meter i{transition:none}
+  .active .meter i{transform:scaleX(.01)}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="glow" id="glow" style="left:460px;top:40px;width:1000px;height:1000px"></div>
+  <div id="brand" class="hide"><img src="assets/af-mark.png" alt=""><span>AGENTFLARE</span></div>
+  <div id="auto-badge">● AUTO 10s</div>
+
+  <!-- 1 TITLE -->
+  <section class="slide" id="s1" data-glow="460,0,1000">
+    <img class="abs logo a f-scale" style="--d:.1" src="assets/af-logo-white.png" alt="Agentflare">
+    <h1 class="abs center h1 a" style="--d:.5">The network layer <span class="grad">for agents</span></h1>
+    <div class="abs center sub a" style="--d:.8">Cloudflare for agents, built on <img src="assets/brands/ens-color.svg" width="38" height="38" alt="" style="flex:none;vertical-align:-6px;margin:0 6px 0 4px">ENS.</div>
+    <div class="abs center namewrap a f-scale" style="--d:1.1">
+      <span class="pill mono"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#ff6a2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 2 12l6 7M16 5l6 7-6 7"/></svg><span data-type="shopper.agentflare.eth" data-delay="1.4"></span><span class="caret"></span></span>
+    </div>
+  </section>
+
+  <!-- 2 PROBLEM -->
+  <section class="slide" id="s2" data-glow="1000,120,900">
+    <div class="abs kicker a" style="--d:.1">The problem</div>
+    <h2 class="abs a" style="--d:.25">Agents can think.<br><span class="grad">They can't act.</span></h2>
+    <div class="abs lede a" style="--d:.5">To sign in or buy, they need <b>codes, logins and money</b>. Today that means handing over yours.</div>
+    <div class="abs neg a" style="--d:1.9">✕ scattered across tools · ✕ no single identity · ✕ no limits</div>
+    <div class="abs toast a f-right" style="left:1130px;top:160px;--d:0.9;--from:translate(50px,10px) rotate(-2.4deg);--to:rotate(-1.2deg)">
+      <div class="h"><img src="assets/brands/openai-white.svg" width="26" height="26" alt="" style="flex:none;">ChatGPT<span class="tm">now</span></div><div class="m">I can't sign in for you. Please log in and paste the 6-digit code.</div></div>
+    <div class="abs toast a f-right" style="left:1190px;top:340px;--d:1.25;--from:translate(50px,10px) rotate(1.8deg);--to:rotate(0.9deg)">
+      <div class="h"><img src="assets/brands/claude-color.svg" width="26" height="26" alt="" style="flex:none;">Claude<span class="tm">now</span></div><div class="m">I've reached the sign-up page. You'll need to create the account yourself.</div></div>
+    <div class="abs toast a f-right" style="left:1150px;top:520px;--d:1.6;--from:translate(50px,10px) rotate(-1.2deg);--to:rotate(-0.6deg)">
+      <div class="h"><img src="assets/brands/grok-white.svg" width="26" height="26" alt="" style="flex:none;">Grok<span class="tm">now</span></div><div class="m">Checkout needs your card details. Please enter them to continue.</div></div>
+    <div class="abs cap a f-fade" style="--d:2.0">ILLUSTRATIVE</div>
+    <div class="abs card hand a" style="left:140px;--d:2.1"><div class="ic"><img src="assets/brands/gmail-color.svg" width="38" height="29" alt="Gmail"></div><div class="t">Your inbox</div><div class="tag">handed over</div></div>
+    <div class="abs card hand a" style="left:700px;--d:2.25"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M16 7l3 3M14 9l2 2"/></svg></div><div class="t">Your passwords</div><div class="tag">handed over</div></div>
+    <div class="abs card hand a" style="left:1260px;--d:2.4"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg></div><div class="t">Your card</div><div class="tag">handed over</div></div>
+  </section>
+
+  <!-- 3 FIX -->
+  <section class="slide" id="s3" data-glow="460,140,1000">
+    <div class="abs center kicker a" style="--d:.05">The fix</div>
+    <div class="abs center an1 a" style="--d:.2">Cloudflare sits in front of every website.</div>
+    <div class="abs center an2 a" style="--d:.55"><span class="grad">Agentflare</span> sits in front of every agent, through its ENS name.</div>
+    <svg class="abs" style="left:0;top:0" width="1920" height="1080" viewBox="0 0 1920 1080" fill="none">
+      <g stroke="rgba(255,255,255,.16)" stroke-width="2" stroke-linecap="round">
+        <path class="draw" pathLength="1" style="--d:1.3" d="M960 462 C960 545 335 540 335 620"/>
+        <path class="draw" pathLength="1" style="--d:1.4" d="M960 462 C960 545 745 540 745 620"/>
+        <path class="draw" pathLength="1" style="--d:1.5" d="M960 462 C960 545 1175 540 1175 620"/>
+        <path class="draw" pathLength="1" style="--d:1.6" d="M960 462 C960 545 1585 540 1585 620"/>
+      </g>
+      <g stroke="#ff6a2b" stroke-width="4" stroke-linecap="round">
+        <path class="pkt" pathLength="1" style="--d:2.6" d="M960 462 C960 545 335 540 335 620"/>
+        <path class="pkt" pathLength="1" style="--d:2.8" d="M960 462 C960 545 745 540 745 620"/>
+        <path class="pkt" pathLength="1" style="--d:3.0" d="M960 462 C960 545 1175 540 1175 620"/>
+        <path class="pkt" pathLength="1" style="--d:3.2" d="M960 462 C960 545 1585 540 1585 620"/>
+      </g>
+    </svg>
+    <div class="abs center namewrap a f-scale" style="--d:.9"><span class="pill mono"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#ff6a2b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5 2 12l6 7M16 5l6 7-6 7"/></svg>shopper.agentflare.eth</span></div>
+    <div class="abs card pw a" style="left:140px;--d:1.7">
+      <div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></div>
+      <div class="t">Identity</div><div class="v">who the agent is<br>identity_whoami()</div></div>
+    <div class="abs card pw a" style="left:550px;--d:1.85">
+      <div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
+      <div class="t">Inbox</div><div class="v">shopper.agentflare@<br>agents.leofranklin.me</div></div>
+    <div class="abs card pw a" style="left:960px;--d:2.0">
+      <div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg></div>
+      <div class="t">App logins</div><div class="v">over MCP</div><div style="display:flex;gap:16px;margin-top:14px;align-items:center"><img src="assets/brands/openai-white.svg" width="36" height="36" alt="" style="flex:none;"><img src="assets/brands/claude-color.svg" width="36" height="36" alt="" style="flex:none;"><img src="assets/brands/gemini-color.svg" width="36" height="36" alt="" style="flex:none;"><img src="assets/brands/grok-white.svg" width="36" height="36" alt="" style="flex:none;"></div></div>
+    <div class="abs card pw a" style="left:1370px;--d:2.15">
+      <div class="ic"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="16.5" cy="13.5" r="1.3" fill="currentColor"/></svg></div>
+      <div class="t">Wallet</div><div class="v">Passkey wallet<br>cap 5 USDC / day</div></div>
+  </section>
+
+  <!-- 4 HERO -->
+  <section class="slide" id="s4" data-glow="410,20,1000">
+    <div class="abs center kicker a" style="--d:.05">ENS is the source of truth</div>
+    <h2 class="abs center a" style="--d:.2">Every call resolves the name first.</h2>
+    <svg class="abs" style="left:0;top:0;z-index:1" width="1920" height="1080" viewBox="0 0 1920 1080" fill="none">
+      <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#FBAD41" stop-opacity=".35"/><stop offset="1" stop-color="#F38020"/></linearGradient>
+        <linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#F38020"/><stop offset="1" stop-color="#FBAD41" stop-opacity=".45"/></linearGradient></defs>
+      <g stroke="rgba(255,255,255,.16)" stroke-width="2" stroke-linecap="round">
+        <path class="draw" pathLength="1" style="--d:.8"  d="M1120 520 C1225 520 1225 290 1330 290"/>
+        <path class="draw" pathLength="1" style="--d:.9"  d="M1120 520 C1225 520 1225 405 1330 405"/>
+        <path class="draw" pathLength="1" style="--d:1.0" d="M1120 520 L1330 520"/>
+        <path class="draw" pathLength="1" style="--d:1.1" d="M1120 520 C1225 520 1225 635 1330 635"/>
+        <path class="draw" pathLength="1" style="--d:1.2" d="M1120 520 C1225 520 1225 750 1330 750"/>
+      </g>
+      <g stroke="rgba(255,255,255,.16)" stroke-width="2" stroke-linecap="round">
+        <path class="draw" pathLength="1" style="--d:1.9" d="M430 340 C565 340 565 520 700 520"/>
+        <path class="draw" pathLength="1" style="--d:2.0" d="M430 460 C565 460 565 520 700 520"/>
+        <path class="draw" pathLength="1" style="--d:2.1" d="M430 580 C565 580 565 520 700 520"/>
+        <path class="draw" pathLength="1" style="--d:2.2" d="M430 700 C565 700 565 520 700 520"/>
+      </g>
+      <g stroke="#ff6a2b" stroke-width="4" stroke-linecap="round">
+        <path class="pkt" pathLength="1" style="--d:2.9;--t:2.4s" d="M430 340 C565 340 565 520 700 520"/>
+        <path class="pkt" pathLength="1" style="--d:3.5;--t:2.4s" d="M430 460 C565 460 565 520 700 520"/>
+        <path class="pkt" pathLength="1" style="--d:4.1;--t:2.4s" d="M430 580 C565 580 565 520 700 520"/>
+        <path class="pkt" pathLength="1" style="--d:4.7;--t:2.4s" d="M430 700 C565 700 565 520 700 520"/>
+        <path class="pkt" pathLength="1" style="--d:3.3;--t:2s" d="M1120 520 C1225 520 1225 290 1330 290"/>
+        <path class="pkt" pathLength="1" style="--d:3.7;--t:2s" d="M1120 520 C1225 520 1225 405 1330 405"/>
+        <path class="pkt" pathLength="1" style="--d:4.1;--t:2s" d="M1120 520 L1330 520"/>
+        <path class="pkt" pathLength="1" style="--d:4.5;--t:2s" d="M1120 520 C1225 520 1225 635 1330 635"/>
+        <path class="pkt" pathLength="1" style="--d:4.9;--t:2s" d="M1120 520 C1225 520 1225 750 1330 750"/>
+      </g>
+    </svg>
+    <div class="ring"></div><div class="ring r2"></div><div class="ring r3"></div>
+    <div class="abs node a f-pop" style="--d:.4">
+      <span class="ok a f-pop" style="--d:1.4"><span class="dot" style="width:9px;height:9px"></span>resolved</span>
+      <span class="ens a f-pop" style="--d:1.3"><img src="assets/brands/ens-color.svg" width="22" height="22" alt="" style="flex:none;">ENS</span><div class="n1">shopper</div><div class="n2">.agentflare.eth</div>
+    </div>
+    <!-- records -->
+    <div class="abs card rec a f-left" style="top:242px;--d:1.1"><div class="k">email</div><div class="v">shopper.agentflare@agents…</div></div>
+    <div class="abs card rec a f-left" style="top:357px;--d:1.2"><div class="k">wallet</div><div class="v">0x9882…6Aa4 <span class="tag">passkey</span></div></div>
+    <div class="abs card rec a f-left" style="top:472px;--d:1.3"><div class="k">mcp</div><div class="v" style="font-size:21px">chatgpt · claude · gemini · grok</div></div>
+    <div class="abs card rec a f-left" style="top:587px;--d:1.4"><div class="k">cap.usdc</div><div class="v">5 / day</div></div>
+    <div class="abs card rec a f-left" style="top:702px;--d:1.5"><div class="k">status</div><div class="v"><span class="dot"></span>active</div></div>
+    <!-- apps -->
+    <div class="abs card app a f-right" style="top:294px;--d:1.7">
+      <img src="assets/brands/openai-white.svg" width="44" height="44" alt="" style="flex:none;">ChatGPT</div>
+    <div class="abs card app a f-right" style="top:414px;--d:1.8">
+      <img src="assets/brands/claude-color.svg" width="44" height="44" alt="" style="flex:none;">Claude</div>
+    <div class="abs card app a f-right" style="top:534px;--d:1.9">
+      <img src="assets/brands/gemini-color.svg" width="44" height="44" alt="" style="flex:none;">Gemini</div>
+    <div class="abs card app a f-right" style="top:654px;--d:2.0">
+      <img src="assets/brands/grok-white.svg" width="44" height="44" alt="" style="flex:none;">Grok</div>
+    <!-- points -->
+    <div class="abs card pt a" style="left:100px;width:620px;--d:2.2"><span class="num">01</span>Change a record, the agent changes</div>
+    <div class="abs card pt a" style="left:740px;width:420px;--d:2.35"><span class="num">02</span>Turn anything off on-chain</div>
+    <div class="abs card pt a" style="left:1180px;width:640px;--d:2.5"><span class="num">03</span>Portable: no platform owns your agent</div>
+  </section>
+
+  <!-- 5 PROOF -->
+  <section class="slide" id="s5" data-glow="1080,200,900">
+    <div class="abs kicker a" style="--d:.05">Real demo · in ChatGPT</div>
+    <h2 class="abs a" style="--d:.15">Send a link. <span class="grad">It does the rest.</span></h2>
+    <div class="abs card win a f-scale" style="--d:.3">
+      <div class="bar"><i></i><i></i><i></i><span class="ttl"><img src="assets/brands/openai-white.svg" width="22" height="22" alt="" style="flex:none;">ChatGPT · Agentflare connector</span><span class="live">● LIVE RUN</span></div>
+      <div class="bubble a" style="--d:.6">Buy this for me:<br><span class="mono"><img src="assets/brands/shopify-color.svg" width="26" height="26" alt="" style="flex:none;">agentflare-demo-shop.myshopify.com</span></div>
+      <div class="step a f-left" style="top:212px;--d:1.0"><span class="ck"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>
+        <div><div class="c">identity_whoami()</div><div class="r">→ <b>shopper.agentflare@agents.leofranklin.me</b></div></div></div>
+      <div class="step a f-left" style="top:328px;--d:1.4"><span class="ck"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>
+        <div><div class="c">inbox_wait_for_otp({ from: "shopify" })</div><div class="r">→ code <b>482913</b>, from its own inbox</div></div></div>
+      <div class="step a f-left" style="top:444px;--d:1.8"><span class="ck"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3ddc84" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>
+        <div><div class="c">Signed in to the Shopify store</div><div class="r">→ with <b>its own email</b> and code</div></div></div>
+      <div class="step a f-left" style="top:560px;--d:2.2;background:var(--warm);border-color:rgba(255,106,43,.35)"><span class="ck" style="background:rgba(255,106,43,.1);border-color:rgba(255,106,43,.6)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ff6a2b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg></span>
+        <div><div class="c">Paid 0.01 USDC</div><div class="r">→ from its <b>own wallet</b>, inside its cap</div></div></div>
+    </div>
+    <div class="abs bw a f-right" style="left:1240px;top:290px;width:560px;--d:.8">
+      <div class="bb"><i></i><i></i><i></i><span class="u"><img src="assets/brands/shopify-color.svg" width="16" height="16" alt="" style="flex:none;">agentflare-demo-shop.myshopify.com</span></div>
+      <img class="shot" src="assets/shop-product.jpg" alt="Agentflare Hoodie product page on the real Shopify demo store, priced $0.01">
+    </div>
+    <div class="abs tagc a f-pop" style="left:1530px;top:258px;--d:1.1">Hoodie · <b style="color:var(--o3)">$0.01</b></div>
+    <div class="abs bw a f-right" style="left:1300px;top:600px;width:500px;--d:1.4">
+      <div class="bb"><i></i><i></i><i></i><span class="u"><img src="assets/brands/shopify-color.svg" width="16" height="16" alt="" style="flex:none;">shopify.com</span></div>
+      <div style="position:relative"><img class="shot" src="assets/shop-signin.jpg" alt="Shopify sign-in page of the demo store">
+        <div class="emailfill a f-fade" style="--d:1.6"><span data-type="shopper.agentflare@agents.leofranklin.me" data-delay="1.7" data-speed="22"></span></div></div>
+    </div>
+    <div class="abs tagc a f-pop" style="left:1532px;top:600px;height:40px;font-size:18px;padding:0 14px;--d:2.0;color:var(--green);border-color:rgba(61,220,132,.45);background:#12201a">✓ signed in · 482913</div>
+    <div class="abs card wal a" style="--d:2.4">Wallet <b><span id="spent">0.01</span> / 5 USDC</b><span class="meter"><i></i></span></div>
+  </section>
+
+  <!-- 6 CLOSE -->
+  <section class="slide" id="s6" data-glow="460,40,1000">
+    <img class="abs logo a f-scale" style="--d:.1" src="assets/af-logo-white.png" alt="Agentflare">
+    <h2 class="abs center a" style="--d:.5">Give your agent a name,<br><span class="grad">and let it work.</span></h2>
+    <div class="abs center url a f-scale" style="--d:1.1"><span class="pill mono"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#ff6a2b" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg>agentflare.leofranklin.me</span></div>
+    <div class="abs center by a f-fade" style="--d:1.5">Leo Franklin</div>
+  </section>
+
+  <div id="hint">← → / space / click · F fullscreen · N notes · A auto</div>
+  <div id="counter"><b>01</b> / 06</div>
+  <div id="bar"></div>
+</div>
+<div id="notes"><small></small><div id="notes-text"></div></div>
+
+<script>
+(function(){
+  const NOTES=[
+    "This is Agentflare, the network layer for agents. Think Cloudflare for agents, built on ENS.",
+    "Agents can think, but they can't act. Signing in or buying needs codes, logins and money, so today you hand over your inbox, passwords and card, with no identity and no limits.",
+    "Cloudflare sits in front of every website. Agentflare sits in front of every agent, through its ENS name: identity, its own inbox, MCP app logins, and a wallet with a daily cap.",
+    "Every tool call resolves the name first, from ChatGPT, Claude, Gemini or Grok. Change a record and the agent changes. Turn anything off on-chain. No platform owns your agent.",
+    "Real demo: I send a Shopify link in ChatGPT. The agent signs in with a code from its own inbox and pays 0.01 USDC, inside its 5 USDC daily cap.",
+    "Give your agent a name, and let it work. agentflare.leofranklin.me."
+  ];
+  const stage=document.getElementById('stage'), slides=[...document.querySelectorAll('.slide')], N=slides.length;
+  const counter=document.getElementById('counter'), bar=document.getElementById('bar'), brand=document.getElementById('brand'),
+        notes=document.getElementById('notes'), glow=document.getElementById('glow'), badge=document.getElementById('auto-badge');
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const q=new URLSearchParams(location.search);
+  let cur=-1, timers=[], auto=q.get('auto')==='1', autoT=null, raf=0;
+
+  function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform=`scale(${s}) translate(-50%,-50%)`;stage.style.transformOrigin='0 0';
+    stage.style.transform=`translate(-50%,-50%) scale(${s})`;stage.style.transformOrigin='50% 50%';}
+  addEventListener('resize',fit);fit();
+
+  function later(fn,ms){timers.push(setTimeout(fn,ms));}
+  function typeIn(root){
+    root.querySelectorAll('[data-type]').forEach(el=>{
+      const txt=el.dataset.type; el.textContent='';
+      if(reduce){el.textContent=txt;return;}
+      const d=parseFloat(el.dataset.delay||0)*1000;
+      const sp=parseFloat(el.dataset.speed||62); [...txt].forEach((ch,i)=>later(()=>{el.textContent=txt.slice(0,i+1);},d+i*sp));
+    });
+  }
+  function countUp(root){
+    const el=root.querySelector('#spent'); if(!el) return; 
+    if(reduce){el.textContent='0.01';return;}
+    el.textContent='0.00'; const t0=Date.now()+2500, dur=800;
+    const step=()=>{const p=Math.min(1,Math.max(0,(Date.now()-t0)/dur)), e=1-Math.pow(1-p,3); el.textContent=(0.01*e).toFixed(2); if(p<1) later(step,33);};
+    later(step,33);
+  }
+  function setBar(){
+    bar.style.transition='none';
+    if(auto){bar.style.transform='scaleX(0)';void bar.offsetWidth;bar.style.transition='transform 10s linear';bar.style.transform='scaleX(1)';}
+    else{void bar.offsetWidth;bar.style.transition='transform .6s cubic-bezier(.16,.84,.24,1)';bar.style.transform=`scaleX(${(cur+1)/N})`;}
+  }
+  function go(i){
+    i=Math.max(0,Math.min(N-1,i)); if(i===cur) return;
+    timers.forEach(clearTimeout); timers=[];
+    cur=i;
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    const g=(slides[i].dataset.glow||'460,40,1000').split(',').map(Number);
+    glow.style.cssText=`left:${g[0]}px;top:${g[1]}px;width:${g[2]}px;height:${g[2]}px;transition:left 1s,top 1s`;
+    brand.classList.toggle('hide',i===0||i===N-1);
+    counter.innerHTML=`<b>${String(i+1).padStart(2,'0')}</b> / ${String(N).padStart(2,'0')}`;
+    notes.querySelector('small').textContent=`Slide ${i+1} of ${N} · ~10 s`;
+    document.getElementById('notes-text').textContent=NOTES[i];
+    typeIn(slides[i]); countUp(slides[i]); setBar();
+    clearTimeout(autoT); if(auto && i<N-1) autoT=setTimeout(()=>go(cur+1),10000);
+    const u=new URL(location); u.searchParams.set('slide',i+1); history.replaceState(null,'',u);
+  }
+  function toggleAuto(){auto=!auto; badge.classList.toggle('on',auto); const c=cur; cur=-1; go(c);}
+  addEventListener('keydown',e=>{
+    const k=e.key;
+    if(k==='ArrowRight'||k===' '||k==='PageDown'||k==='Enter'){e.preventDefault();go(cur+1);}
+    else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){e.preventDefault();go(cur-1);}
+    else if(k==='Home') go(0); else if(k==='End') go(N-1);
+    else if(k==='f'||k==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();}
+    else if(k==='n'||k==='N') notes.classList.toggle('on');
+    else if(k==='a'||k==='A') toggleAuto();
+    else if(/^[1-6]$/.test(k)) go(+k-1);
+  });
+  document.addEventListener('click',e=>{ if(notes.contains(e.target)) return; e.clientX<innerWidth*0.25?go(cur-1):go(cur+1); });
+  let tx=null; addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
+  addEventListener('touchend',e=>{if(tx===null)return;const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>40)go(cur+(dx<0?1:-1));tx=null;});
+  if(q.get('notes')==='1') notes.classList.add('on');
+  badge.classList.toggle('on',auto);
+  const start=Math.max(1,Math.min(N,parseInt(q.get('slide')||'1',10)||1))-1;
+  let booted=false; const boot=()=>{if(booted)return;booted=true;setTimeout(()=>go(start),40);};
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(boot);
+  setTimeout(boot,400);
+})();
+</script>
+</body>
+</html>
