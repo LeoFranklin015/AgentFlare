@@ -91,8 +91,9 @@ function connected(): EIP1193Provider {
 }
 
 /** Sends a transaction from the connected wallet on Sepolia and waits for it to succeed. */
-export async function sendInjected(tx: Tx): Promise<Hex> {
+export async function sendInjected(tx: Tx, onSent?: (hash: Hex) => void): Promise<Hex> {
   const hash = (await connected().request({ method: "eth_sendTransaction", params: [{ from: tx.from!, to: tx.to, data: tx.data }] })) as Hex;
+  onSent?.(hash);
   const r = await sepoliaClient.waitForTransactionReceipt({ hash, timeout: 180_000 });
   if (r.status !== "success") throw new Error(`Transaction reverted: ${hash}`);
   return hash;
@@ -112,11 +113,12 @@ export async function canBatch(from: Hex): Promise<boolean> {
 }
 
 /** Sends `txs` from `from` as one atomic batch (EIP-5792) and waits for it to succeed. */
-export async function sendBatch(from: Hex, txs: Tx[]): Promise<Hex> {
+export async function sendBatch(from: Hex, txs: Tx[], onSent?: () => void): Promise<Hex> {
   const eth = connected();
   const calls = txs.map((t) => ({ to: t.to, data: t.data, value: "0x0" }));
   const sent = (await eth.request({ method: "wallet_sendCalls", params: [{ version: "2.0.0", chainId: SEPOLIA_HEX, from, atomicRequired: true, calls }] } as never)) as string | { id: string };
   const id = typeof sent === "string" ? sent : sent.id;
+  onSent?.();
   for (let i = 0; i < 90; i++) {
     const s = (await eth.request({ method: "wallet_getCallsStatus", params: [id] } as never)) as { status: number | string; receipts?: { transactionHash: Hex; status: string }[] };
     const failed = s.status === 400 || s.status === 500 || s.status === "FAILED" || s.receipts?.some((r) => r.status !== "0x1" && r.status !== "success");
