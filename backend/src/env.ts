@@ -9,7 +9,7 @@ export interface Env {
   /** Pimlico bundler and paymaster for owner actions the console's JAW session key sends. */
   PIMLICO_API_KEY?: string;
 }
-export interface AgentRow { name: string; hostname: string; email_local: string; agent_key_address: `0x${string}`; agent_key_enc: string; owner_address: `0x${string}`; resolver_address: `0x${string}`; created_at: number }
+export interface AgentRow { name: string; hostname: string; email_local: string; agent_key_address: `0x${string}`; agent_key_enc: string; owner_address: `0x${string}`; resolver_address: `0x${string}`; created_at: number; erc8004_id?: string | null }
 export const now = () => Math.floor(Date.now() / 1000);
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "access-control-allow-origin": "*", ...headers } });

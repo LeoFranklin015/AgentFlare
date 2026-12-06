@@ -1,0 +1,1 @@
+ALTER TABLE agents ADD COLUMN erc8004_id TEXT;

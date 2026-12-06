@@ -7,6 +7,7 @@ import { accountSetters, consentTypedData, proofKey } from "../src/ens/accounts"
 import { decodeFunctionData, recoverTypedDataAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { resolverAbi } from "../src/ens/index";
+import { IDENTITY_REGISTRY, interopAddress, registerCall, registrationFile, registrationKey } from "../src/ens/erc8004";
 
 describe("name mapping", () => {
   it("round-trips host and email", () => {
@@ -121,5 +122,23 @@ describe("app session keys", async () => {
     expect(calls[1]).toEqual({ to: spender, data: "0x", value: "0x5af3107a4000" });
     expect(parsePermission(serializePermission(permission))).toEqual(permission);
     expect(appGrant(owner, spender, parsePolicy({ eth: "1" }), 0n).calls).toHaveLength(1);
+  });
+});
+
+describe("ERC-8004", () => {
+  it("encodes the registry as an ERC-7930 address in the ENSIP-25 key", () => {
+    expect(interopAddress(1, "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432")).toBe("0x000100000101148004a169fb4a3325136eb29fa0ceb6d2e539a432");
+    expect(registrationKey("7")).toBe(`agent-registration[0x0001000003aa36a714${IDENTITY_REGISTRY.slice(2).toLowerCase()}][7]`);
+  });
+  it("registers the agent's well-known registration file", () => {
+    const { to, data } = registerCall("shop--agentflare-eth.leofranklin.me");
+    expect(to).toBe(IDENTITY_REGISTRY);
+    const d = decodeFunctionData({ abi: [{ type: "function", name: "register", inputs: [{ type: "string", name: "agentURI" }], outputs: [{ type: "uint256" }], stateMutability: "nonpayable" }], data });
+    expect(d.args[0]).toBe("https://shop--agentflare-eth.leofranklin.me/.well-known/agent-registration.json");
+  });
+  it("lists the registry entry in the registration file once registered", () => {
+    const base = { name: "shop.agentflare.eth", image: "https://x/icon.png", mcp: "https://x/mcp", email: "shop@x", live: true };
+    expect(registrationFile({ ...base, agentId: null }).registrations).toEqual([]);
+    expect(registrationFile({ ...base, agentId: "12" }).registrations).toEqual([{ agentId: 12, agentRegistry: `eip155:11155111:${IDENTITY_REGISTRY}` }]);
   });
 });
