@@ -15,7 +15,7 @@ const ctx = (c: Context<AppEnv>) => ({ req: c.req.raw, env: c.env, addr: c.get("
 
 /** Console sign-in and the JAW account setup that precedes it. Public: no session token needed. */
 export const sessionRoutes = new Hono<AppEnv>()
-  .get("/api/config", (c) => json({ jaw_api_key: c.env.JAW_API_KEY ?? "", jaw_keys_url: c.env.JAW_KEYS_URL ?? "" }))
+  .get("/api/config", (c) => json({ jaw_api_key: c.env.JAW_API_KEY ?? "", jaw_keys_url: c.env.JAW_KEYS_URL ?? "", reown_project_id: c.env.REOWN_PROJECT_ID ?? "" }))
   .post("/api/session/nonce", async (c) => {
     const { req, env } = ctx(c);
     const { address } = (await req.json().catch(() => ({}))) as any;

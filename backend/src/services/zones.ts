@@ -1,24 +1,12 @@
 import { DAY } from "../constants";
+import { hasRootRoles, OPERATOR_ROLES, subregistryOf } from "../ens/delegate";
 import { contract, findOwner, universalResolver } from "../ens/index";
 import { nameToEmailLocal } from "../ens/names";
 import { type Env, getAgent, now } from "../env";
 import { client, gate } from "../gate";
 
 export const parentOf = (name: string) => name.split(".").slice(1).join(".");
-// Root roles an imported name's owner delegates on its subregistry so another account can run agents under it.
 export const REVOKED_SCOPES_KEY = "agentflare-scopes-revoked";
-export const OPERATOR_ROLES = { registrar: 1n << 0n, renew: 1n << 16n };
-export const OPERATOR_BITMAP = OPERATOR_ROLES.registrar | OPERATOR_ROLES.renew;
-export const userRegistry = (address: string) => ({ address: address as `0x${string}`, abi: contract("UserRegistryImpl").abi });
-
-export async function subregistryOf(pc: ReturnType<typeof client>, name: string): Promise<string | null> {
-  if (name.split(".").length !== 2) return null;
-  const sub = String(await pc.readContract({ ...contract("ETHRegistry"), functionName: "getSubregistry", args: [name.split(".")[0]] } as any).catch(() => "0x0000000000000000000000000000000000000000"));
-  return /^0x0{40}$/i.test(sub) ? null : sub;
-}
-
-export const hasRootRoles = (pc: ReturnType<typeof client>, sub: string, roles: bigint, who: string) =>
-  pc.readContract({ ...userRegistry(sub), functionName: "hasRootRoles", args: [roles, who] } as any).then(Boolean).catch(() => false);
 
 /** Owner of `name`, its subregistry, and whether `addr` owns it or holds the operator roles on its subregistry. */
 export async function nameAccess(env: Env, name: string, addr: string) {

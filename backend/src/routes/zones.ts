@@ -1,10 +1,11 @@
 import { type Context, Hono } from "hono";
-import { encodeFunctionData } from "viem";
+import { type Address } from "viem";
 import { contract } from "../ens/index";
 import { registrarFor } from "../ens/registrar";
 import { json, now } from "../env";
 import { client } from "../gate";
-import { hasRootRoles, listZones, nameAccess, OPERATOR_BITMAP, zoneView } from "../services/zones";
+import { buildDelegateTxs, canDelegate, hasRootRoles, OPERATOR_BITMAP } from "../ens/delegate";
+import { listZones, nameAccess, zoneView } from "../services/zones";
 import { type AppEnv } from "../types";
 
 const ctx = (c: Context<AppEnv>) => ({ req: c.req.raw, env: c.env, addr: c.get("addr") });
@@ -26,9 +27,9 @@ export const zoneRoutes = new Hono<AppEnv>()
     if (!a.owner) return json({ error: `${name} is not registered in ENSv2 on Sepolia` }, 404);
     const pc = client(env);
     const expiry = Number(await pc.readContract({ ...contract("ETHRegistry"), functionName: "findExpiry", args: [name.split(".")[0]] } as any).catch(() => 0));
-    const canDelegate = a.owned && !!a.sub && (await hasRootRoles(pc, a.sub, OPERATOR_BITMAP << 128n, who));
+    const delegable = a.owned && (await canDelegate(pc, name, a.sub, who));
     const imported = !!(await env.DB.prepare("SELECT 1 FROM zones WHERE name = ? AND owner_address = ?").bind(name, addr).first());
-    return json({ name, owner: a.owner, owned: a.owned, operator: mine.operator, subregistry: a.sub, expiry, can_delegate: canDelegate, imported });
+    return json({ name, owner: a.owner, owned: a.owned, operator: mine.operator, subregistry: a.sub, expiry, can_delegate: delegable, imported });
   })
   .post("/api/zones/operator", async (c) => {
     const { req, env, addr } = ctx(c);
@@ -40,9 +41,9 @@ export const zoneRoutes = new Hono<AppEnv>()
     if (operator.toLowerCase() === owner) return json({ error: "The operator must be a different account from the owner" }, 400);
     const a = await nameAccess(env, name, owner);
     if (!a.owned) return json({ error: `Only the owner of ${name} can change its operators` }, 403);
-    if (!a.sub) return json({ error: `${name} has no subname registry, so there is nothing to delegate` }, 409);
-    const fn = b.revoke ? "revokeRootRoles" : "grantRootRoles";
-    return json({ tx: { from: owner, to: a.sub, data: encodeFunctionData({ abi: contract("UserRegistryImpl").abi, functionName: fn, args: [OPERATOR_BITMAP, operator] } as any) }, roles: OPERATOR_BITMAP.toString() });
+    if (!a.sub && b.revoke) return json({ error: `${name} has no subname registry, so there is nothing to revoke` }, 409);
+    const txs = await buildDelegateTxs(client(env), { name, sub: a.sub, owner: owner as Address, operator: operator as Address, revoke: !!b.revoke });
+    return json({ txs: txs.map((t) => ({ ...t, from: owner })), roles: OPERATOR_BITMAP.toString() });
   })
   .post("/api/zones", async (c) => {
     const { req, env, addr } = ctx(c);
