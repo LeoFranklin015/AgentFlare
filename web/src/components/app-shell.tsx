@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Bot, Check, ChevronDown, Copy, Globe, LogOut, Home, Inbox, LayoutDashboard, LineChart, Mail, Plug, Plus, Search, Settings, ShieldAlert, Wallet } from "lucide-react";
+import { ArrowLeft, Bot, Check, ChevronDown, Copy, Globe, LogOut, Home, Inbox, LayoutDashboard, LineChart, Mail, Menu, Plug, Plus, Search, Settings, ShieldAlert, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -135,7 +135,7 @@ function AccountMenu({ address, onSignOut }: { address: string; onSignOut: () =>
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="flex h-8 items-center gap-2 rounded-md border px-2.5 text-sm hover:bg-muted">
+        <button type="button" className="flex h-8 items-center gap-2 rounded-md border px-2.5 text-sm whitespace-nowrap hover:bg-muted">
           <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
           <span className="font-mono text-[13px]">{short(address)}</span>
           <ChevronDown className="size-3.5 text-muted-foreground" />
@@ -159,12 +159,13 @@ function AccountMenu({ address, onSignOut }: { address: string; onSignOut: () =>
 /** Signed-in frame in the Cloudflare dashboard layout: white top bar, white sidebar, grey page. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { address, signOut } = useAuth();
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState(false), [menu, setMenu] = useState(false);
   if (!address) return null;
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-card px-4">
-        <Link href="/" className="mr-2 flex items-center gap-2 text-[17px] font-bold tracking-tight text-foreground hover:no-underline"><Logo />Agentflare</Link>
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-card px-3 sm:gap-3 sm:px-4">
+        <Button size="icon" variant="ghost" className="size-8 md:hidden" aria-label="Menu" onClick={() => setMenu(!menu)}>{menu ? <X className="size-4" /> : <Menu className="size-4" />}</Button>
+        <Link href="/" className="mr-2 flex items-center gap-2 text-[17px] font-bold tracking-tight text-foreground hover:no-underline"><Logo /><span className="hidden sm:inline">Agentflare</span></Link>
         <div className="flex-1" />
         <GoTo />
         <Button size="sm" className="h-8 px-3" onClick={() => setImporting(true)}><Plus className="size-3.5" />Add</Button>
@@ -172,7 +173,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       <div className="grid min-h-[calc(100vh-3.5rem)] md:grid-cols-[248px_minmax(0,1fr)]">
         <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] overflow-y-auto border-r bg-sidebar px-2 py-3 md:block"><Sidebar /></aside>
-        <main className="min-w-0 max-w-[1280px] px-8 pt-6 pb-16">{children}</main>
+        {menu ? (
+          <div className="fixed inset-0 top-14 z-30 bg-black/30 md:hidden" onClick={() => setMenu(false)}>
+            <aside className="h-full w-72 overflow-y-auto border-r bg-sidebar px-2 py-3" onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) e.stopPropagation(); }}><Sidebar /></aside>
+          </div>
+        ) : null}
+        <main className="min-w-0 max-w-[1280px] px-4 pt-5 pb-16 sm:px-8 sm:pt-6">{children}</main>
       </div>
       <ImportDialog open={importing} onOpenChange={setImporting} />
     </div>

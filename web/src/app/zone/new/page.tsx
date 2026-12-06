@@ -17,7 +17,8 @@ import { useZones } from "@/lib/zones";
 
 /** Creates an agent under a name the owner holds: Agentflare builds the ENS transactions, the owner approves them as one batch with the JAW passkey. */
 export default function CreateAgentPage() {
-  const zone = useSearchParams().get("name") ?? "", router = useRouter(), { approve } = useOwnerTx(), { refresh } = useZones();
+  const zone = useSearchParams().get("name") ?? "", router = useRouter(), { approve } = useOwnerTx(), { zones, refresh } = useZones();
+  const leased = !!zones?.find((z) => z.name === zone)?.shared;
   const [form, setForm] = useState({ label: "", context: "", lease_days: "30" });
   const [busy, setBusy] = useState<string | null>(null);
   const labelValue = form.label.trim().toLowerCase();
@@ -54,10 +55,10 @@ export default function CreateAgentPage() {
               <Label htmlFor="context">Description (agent-context record)</Label>
               <Textarea id="context" maxLength={280} placeholder="What this agent does" value={form.context} onChange={(e) => setForm({ ...form, context: e.target.value })} />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="lease">Lease (days, for registrar-managed names)</Label>
+            {leased ? <div className="grid gap-2">
+              <Label htmlFor="lease">Lease (days)</Label>
               <Input id="lease" type="number" min={1} className="w-32" value={form.lease_days} onChange={(e) => setForm({ ...form, lease_days: e.target.value })} />
-            </div>
+            </div> : null}
             <div><Button type="submit" disabled={!isLabel(labelValue) || !!busy}>{busy ?? "Create agent"}</Button></div>
           </form>
         </CardContent>

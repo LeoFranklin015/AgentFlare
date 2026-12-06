@@ -9,15 +9,17 @@ import type { AppSpend, Connection, LogRow } from "@/lib/types";
 import { AppMark } from "@/components/agent/brand";
 import { Empty, Verdict } from "./bits";
 
+const PAGE = 25;
+
 /** Security events (MCP and mail decisions); `showAgent` adds the agent column on zone pages. */
 export function EventsTable({ logs, showAgent }: { logs: LogRow[]; showAgent?: boolean }) {
-  const [filter, setFilter] = useState<"all" | "refused">("all");
-  const rows = filter === "all" ? logs : logs.filter((l) => l.verdict === "refused");
+  const [filter, setFilter] = useState<"all" | "refused">("all"), [shown, setShown] = useState(PAGE);
+  const all = filter === "all" ? logs : logs.filter((l) => l.verdict === "refused"), rows = all.slice(0, shown);
   return (
     <div>
       <div className="flex gap-2 border-b p-3">
         {(["all", "refused"] as const).map((f) => (
-          <Button key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} onClick={() => setFilter(f)}>{f === "all" ? "All" : "Blocked"}</Button>
+          <Button key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} onClick={() => { setFilter(f); setShown(PAGE); }}>{f === "all" ? `All (${logs.length})` : `Blocked (${logs.filter((l) => l.verdict === "refused").length})`}</Button>
         ))}
       </div>
       {rows.length ? (
@@ -39,6 +41,11 @@ export function EventsTable({ logs, showAgent }: { logs: LogRow[]; showAgent?: b
           </TableBody>
         </Table>
       ) : <Empty icon={ShieldCheck}>No events yet.</Empty>}
+      {all.length > shown ? (
+        <div className="flex items-center justify-center gap-3 border-t p-3 text-sm text-muted-foreground">
+          Showing {shown} of {all.length}<Button size="sm" variant="outline" onClick={() => setShown(shown + PAGE)}>Show more</Button>
+        </div>
+      ) : null}
     </div>
   );
 }

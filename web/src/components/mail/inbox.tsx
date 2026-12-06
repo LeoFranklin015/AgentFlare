@@ -1,5 +1,5 @@
 "use client";
-import { Inbox as InboxIcon, KeyRound, Mail, MailOpen, PenSquare, Reply, Send, ShieldAlert, Trash2 } from "lucide-react";
+import { ChevronLeft, Inbox as InboxIcon, KeyRound, Mail, MailOpen, PenSquare, Reply, Send, ShieldAlert, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CopyButton, Empty } from "@/components/shared/bits";
@@ -120,20 +120,21 @@ export function Inbox({ agent, email, onRead }: { agent: string; email: string; 
   useEffect(() => { const t = setTimeout(() => setQuery(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const { data, refresh } = useApi<List>(`/api/agents/${agent}/messages?folder=${folder}&q=${encodeURIComponent(query)}`, 10_000);
 
+  const open = !!(selected || draft);
   const changed = (deleted: boolean) => { if (deleted) setSelected(null); refresh(); onRead(); };
   const folders: [Folder, string, typeof Mail, number | undefined][] = [["inbox", "Inbox", InboxIcon, data?.counts.unread], ["sent", "Sent", Send, undefined]];
 
   return (
-    <Card className="grid h-[680px] grid-cols-[180px_340px_minmax(0,1fr)] gap-0 overflow-hidden py-0">
-      <aside className="flex flex-col gap-1 border-r p-3">
-        <Button className="mb-2" onClick={() => { setSelected(null); setDraft({ to: "", subject: "", body: "" }); }}><PenSquare className="size-4" />Compose</Button>
+    <Card className="grid h-[680px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden py-0 md:grid-cols-[180px_340px_minmax(0,1fr)] md:grid-rows-1">
+      <aside className={cn("flex gap-1 border-b p-3 md:flex-col md:border-r md:border-b-0", open && "hidden md:flex")}>
+        <Button className="md:mb-2" onClick={() => { setSelected(null); setDraft({ to: "", subject: "", body: "" }); }}><PenSquare className="size-4" />Compose</Button>
         {folders.map(([f, title, Icon, n]) => (
           <button key={f} onClick={() => { setFolder(f); setSelected(null); setDraft(null); }} className={cn("flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-accent", folder === f && "bg-accent font-medium")}>
             <Icon className="size-4" /><span className="flex-1">{title}</span>{n ? <Badge>{n}</Badge> : null}
           </button>
         ))}
       </aside>
-      <section className="flex min-h-0 flex-col border-r">
+      <section className={cn("min-h-0 flex-col md:flex md:border-r", open ? "hidden" : "flex")}>
         <div className="border-b p-3"><Input placeholder="Search mail" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!data ? <Empty>Loading…</Empty> : data.messages.length ? data.messages.map((m) => (
@@ -155,10 +156,13 @@ export function Inbox({ agent, email, onRead }: { agent: string; email: string; 
           )) : <Empty>{query ? "No mail matches." : folder === "inbox" ? `Nothing yet. Mail sent to ${email} lands here.` : "Nothing sent yet."}</Empty>}
         </div>
       </section>
-      <section className="min-h-0">
+      <section className={cn("min-h-0 flex-col md:flex", open ? "flex" : "hidden")}>
+        {open ? <button className="flex items-center gap-1.5 border-b px-4 py-2.5 text-sm text-primary md:hidden" onClick={() => { setSelected(null); setDraft(null); }}><ChevronLeft className="size-4" />Back to {folder}</button> : null}
+        <div className="min-h-0 flex-1">
         {draft ? <Compose key={JSON.stringify(draft)} agent={agent} email={email} draft={draft} onClose={() => setDraft(null)} onSent={() => { setDraft(null); setFolder("sent"); refresh(); }} />
           : selected ? <Reader key={selected} agent={agent} id={selected} onChanged={changed} onReply={(m) => setDraft({ to: m.from_addr, subject: /^re:/i.test(m.subject ?? "") ? m.subject! : `Re: ${m.subject ?? ""}`, body: "", reply_to: m.id })} />
           : <Empty icon={Mail}>Select a message to read it.</Empty>}
+        </div>
       </section>
     </Card>
   );

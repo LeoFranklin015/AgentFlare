@@ -164,7 +164,7 @@ export default function ConnectPage() {
                 <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" />
                 <span className="text-sm font-semibold">Permissions</span>
                 <span className="rounded-full bg-muted px-2 py-px text-xs font-semibold text-muted-foreground tabular-nums">{chosen} of {all.length}</span>
-                <span className="ml-auto text-xs text-muted-foreground">Untick anything {app} shouldn&apos;t have</span>
+                <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">Untick anything {app} shouldn&apos;t have</span>
               </summary>
               <div className="grid gap-2 border-t p-3 sm:grid-cols-2">
                 {all.map((s) => {

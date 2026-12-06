@@ -31,7 +31,7 @@ export function AgentHeader({ agent: a }: { agent: Agent }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight break-all">
+            <h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
               {label(a.name)}<span className="text-muted-foreground">.{parentOf(a.name)}</span>
             </h1>
             <LiveBadge live={a.live} />

@@ -101,10 +101,10 @@ export function Email({ z }: { z: Zone }) {
               <TableRow key={m.id}>
                 <TableCell title={fullTime(m.received_at)}>{ago(m.received_at)}</TableCell>
                 <TableCell>{m.agent_name ? <Link className="hover:underline" href={href.agent(m.agent_name, "inbox")}>{label(m.agent_name)}</Link> : "—"}</TableCell>
-                <TableCell><Verdict ok={m.direction === "in"}>{m.direction === "in" ? "Received" : "Sent"}</Verdict></TableCell>
+                <TableCell>{m.direction === "in" ? <Verdict ok>Received</Verdict> : <Verdict>Sent</Verdict>}</TableCell>
                 <TableCell className="font-mono text-xs">{m.direction === "in" ? m.from_addr : m.to_addr}</TableCell>
                 <TableCell className="max-w-80 truncate">{m.subject || "(no subject)"}</TableCell>
-                <TableCell className="font-mono">{m.otp_code ?? ""}</TableCell>
+                <TableCell>{m.otp_code ? <code className="rounded border border-brand/40 bg-brand/5 px-1.5 py-0.5 font-mono text-xs text-brand">{m.otp_code}</code> : null}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -132,7 +132,7 @@ export function Analytics({ z }: { z: Zone }) {
         {z.tools.length ? (
           <Table>
             <TableHeader><TableRow><TableHead>Tool</TableHead><TableHead>Kind</TableHead><TableHead className="text-right">Allowed</TableHead><TableHead className="text-right">Blocked</TableHead></TableRow></TableHeader>
-            <TableBody>{z.tools.map((t) => <TableRow key={t.kind + t.tool}><TableCell className="font-mono text-xs">{t.tool ?? "—"}</TableCell><TableCell>{t.kind}</TableCell><TableCell className="text-right">{t.ok}</TableCell><TableCell className="text-right">{t.refused}</TableCell></TableRow>)}</TableBody>
+            <TableBody>{z.tools.map((t) => <TableRow key={t.kind + t.tool}><TableCell className="font-mono text-xs">{t.tool || "—"}</TableCell><TableCell>{t.kind}</TableCell><TableCell className="text-right">{t.ok}</TableCell><TableCell className="text-right">{t.refused}</TableCell></TableRow>)}</TableBody>
           </Table>
         ) : <Empty>No tool calls yet.</Empty>}
       </Card>

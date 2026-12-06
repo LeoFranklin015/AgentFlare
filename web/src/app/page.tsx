@@ -49,7 +49,7 @@ function Initial({ name, tone }: { name: string; tone: "domain" | "agent" }) {
 
 function Requests({ n, refused }: { n: number; refused: number }) {
   return (
-    <div className="w-32 text-right text-[13px] text-muted-foreground">
+    <div className="hidden w-32 text-right text-[13px] text-muted-foreground sm:block">
       <b className="text-foreground tabular-nums">{n}</b> requests
       {refused ? <div className="text-xs text-destructive">{refused} blocked</div> : <div className="text-xs">last 24h</div>}
     </div>
@@ -83,7 +83,7 @@ export default function HomePage() {
     <div>
       <PageHeader title="Account home" description="Your domains and agents. Every request and every email is checked against ENS at the edge."
         actions={<>
-          <Input className="h-9 w-60" placeholder="Search domains and agents…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input className="h-9 w-full sm:w-60" placeholder="Search domains and agents…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <Button variant="outline" onClick={() => setImporting(true)}><Plus className="size-3.5" />Import a name</Button>
         </>} />
       <div className="mb-5 grid grid-cols-2 divide-x divide-border-soft overflow-hidden rounded-lg border bg-card lg:grid-cols-4">
