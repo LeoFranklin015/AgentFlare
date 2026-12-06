@@ -69,8 +69,10 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const mine = !!info && (info.imported || info.operator || (info.owned && !review?.wallet));
 
   return (
-    <Dialog open={open} onOpenChange={reset}>
-      <DialogContent className="sm:max-w-lg">
+    // While a wallet step runs, Reown's modal sits outside this dialog: drop the focus trap and ignore outside clicks
+    // and Escape so using it does not close the dialog.
+    <Dialog open={open} onOpenChange={reset} modal={!busy}>
+      <DialogContent className="sm:max-w-lg" onInteractOutside={(e) => busy && e.preventDefault()} onEscapeKeyDown={(e) => busy && e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Add an ENS name</DialogTitle>
           <DialogDescription>Bring a name you own on ENSv2 (Sepolia). Agentflare creates agents under it with your JAW account as operator.</DialogDescription>
