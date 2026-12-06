@@ -9,16 +9,6 @@ import { RUN_STEPS, RunDemo } from "./run-demo";
 const DOTS = "radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.2px)";
 const AGENT = "shopper.agentflare.eth";
 const AI_APPS = [{ src: "openai", label: "ChatGPT", sub: "chatgpt" }, { src: "claude", label: "Claude", sub: "claude" }, { src: "grok", label: "Grok", sub: "grok" }];
-const BRANDS: { src: string; label?: string; w?: number }[] = [
-  { src: "ens", label: "ENS" },
-  { src: "jaw", w: 74 },
-  { src: "openai", label: "ChatGPT" },
-  { src: "claude", label: "Claude" },
-  { src: "grok", label: "Grok" },
-  { src: "modelcontextprotocol", label: "MCP" },
-  { src: "ethereum", label: "Ethereum" },
-  { src: "resend", label: "Resend" },
-];
 
 /** Advances a counter every `ms` milliseconds; drives the page's looping animations. */
 function useTick(ms: number) {
@@ -66,9 +56,7 @@ export function Login() {
             <button type="button" onClick={signIn} disabled={signingIn} className="mt-9 inline-flex items-center gap-2 rounded-full bg-[#fffaf2] px-7 py-3.5 text-[15px] font-medium text-[#1b1b1b] shadow-[0_10px_30px_-10px_rgba(0,0,0,.45)] transition hover:-translate-y-0.5 disabled:opacity-70">
               <Fingerprint className="size-4" />{cta}
             </button>
-            <p className="mt-4 text-xs text-white/75">No extension, no seed phrase. Your passkey is a JAW smart account.</p>
           </div>
-          <Brands />
         </div>
       </section>
 
@@ -145,21 +133,6 @@ function Capability({ title, icon, active, foot, children }: { title: string; ic
       </div>
       <div className="mt-3 flex h-6 items-center font-mono text-[12px] text-white">{children}</div>
       <div className="mt-2 min-h-4 font-mono text-[11px] text-white/45">{foot}</div>
-    </div>
-  );
-}
-
-/** Row of what Agentflare is built on and works with. */
-function Brands() {
-  const row = BRANDS.map((b) => (
-    <span key={b.src} className="flex shrink-0 items-center gap-2 text-[15px] font-medium text-white">
-      <Image src={`/brands/${b.src}.svg`} alt={b.label ?? b.src} width={b.w ?? 20} height={20} className="h-5 w-auto" />{b.label}
-    </span>
-  ));
-  return (
-    <div className="relative mx-auto mt-16 max-w-4xl">
-      <p className="text-xs font-medium tracking-[0.16em] text-white/75 uppercase">Built on ENS and JAW · works with your AI</p>
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-x-10 gap-y-5">{row}</div>
     </div>
   );
 }
